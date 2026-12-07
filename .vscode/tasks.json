@@ -7,91 +7,52 @@
     {
       "label": "01: Check Env & GPU",
       "type": "shell",
-      "command": "nvidia-smi && /opt/venv-train/bin/python -c \"import torch, unsloth; print('[train] OK | cuda:', torch.cuda.is_available())\" && /opt/venv-eval/bin/python -c \"import importlib.util, torch; assert importlib.util.find_spec('unsloth') is None, 'unsloth leaked into eval venv!'; print('[eval] OK (unsloth-free) | cuda:', torch.cuda.is_available())\"",
+      "command": "make",
+      "args": ["check"],
       "problemMatcher": [],
-      "presentation": {
-        "reveal": "always",
-        "panel": "shared"
-      }
+      "presentation": { "reveal": "always", "panel": "shared" }
     },
     {
       "label": "02: Baseline Eval (No Adapter)",
       "type": "shell",
-      "command": "/opt/venv-eval/bin/python",
-      "args": [
-        "-m",
-        "src.evaluate",
-        "--config",
-        "${input:configPath}",
-        "--report",
-        "outputs/eval_baseline.json"
-      ],
+      "command": "make",
+      "args": ["baseline", "CONFIG=${input:configPath}"],
       "problemMatcher": [],
-      "presentation": {
-        "reveal": "always",
-        "panel": "shared"
-      }
+      "presentation": { "reveal": "always", "panel": "shared" }
     },
     {
       "label": "03: Train (LoRA / QLoRA)",
       "type": "shell",
-      "command": "/opt/venv-train/bin/python",
-      "args": [
-        "-m",
-        "src.train",
-        "--config",
-        "${input:configPath}"
-      ],
-      "group": {
-        "kind": "build",
-        "isDefault": true
-      },
+      "command": "make",
+      "args": ["train", "CONFIG=${input:configPath}"],
+      "group": { "kind": "build", "isDefault": true },
       "problemMatcher": [],
-      "presentation": {
-        "reveal": "always",
-        "panel": "shared"
-      }
+      "presentation": { "reveal": "always", "panel": "shared" }
     },
     {
       "label": "04: Post-Train Eval (Unsloth-Free)",
       "type": "shell",
-      "command": "/opt/venv-eval/bin/python",
-      "args": [
-        "-m",
-        "src.evaluate",
-        "--config",
-        "${input:configPath}",
-        "--adapter",
-        "outputs/inquiry_json_extraction/${input:backend}/adapter",
-        "--report",
-        "outputs/eval_${input:backend}.json"
-      ],
+      "command": "make",
+      "args": ["eval", "CONFIG=${input:configPath}", "BACKEND=${input:backend}"],
       "problemMatcher": [],
-      "presentation": {
-        "reveal": "always",
-        "panel": "shared"
-      }
+      "presentation": { "reveal": "always", "panel": "shared" }
     },
     {
       "label": "05: Run Full PoC Pipeline",
-      "dependsOrder": "sequence",
-      "dependsOn": [
-        "02: Baseline Eval (No Adapter)",
-        "03: Train (LoRA / QLoRA)",
-        "04: Post-Train Eval (Unsloth-Free)"
-      ],
+      "type": "shell",
+      "command": "make",
+      "args": ["all", "CONFIG=${input:configPath}", "BACKEND=${input:backend}"],
       "group": "test",
-      "problemMatcher": []
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "shared" }
     },
     {
       "label": "06: Export Lockfiles (For Delivery)",
       "type": "shell",
-      "command": "uv pip freeze --python /opt/venv-train/bin/python > docker/requirements-train.lock && uv pip freeze --python /opt/venv-eval/bin/python > docker/requirements-eval.lock && ls -lh docker/*.lock",
+      "command": "make",
+      "args": ["lock"],
       "problemMatcher": [],
-      "presentation": {
-        "reveal": "always",
-        "panel": "shared"
-      }
+      "presentation": { "reveal": "always", "panel": "shared" }
     }
   ],
   "inputs": [
@@ -105,10 +66,7 @@
       "id": "backend",
       "type": "pickString",
       "description": "評価対象のアダプタを学習したバックエンド",
-      "options": [
-        "unsloth",
-        "hf"
-      ],
+      "options": ["unsloth", "hf"],
       "default": "unsloth"
     }
   ]
