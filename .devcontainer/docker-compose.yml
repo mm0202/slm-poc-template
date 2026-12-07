@@ -1,0 +1,45 @@
+services:
+  train:
+    build:
+      context: ..
+      dockerfile: docker/train.Dockerfile
+    volumes:
+      - ..:/workspace:cached
+      - hf_cache:/root/.cache/huggingface
+    working_dir: /workspace
+    shm_size: "16gb"
+    environment:
+      - HF_HOME=/root/.cache/huggingface
+      - TOKENIZERS_PARALLELISM=false
+    command: sleep infinity
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["0"]
+              capabilities: [gpu]
+
+  eval:
+    build:
+      context: ..
+      dockerfile: docker/eval.Dockerfile
+    profiles: ["eval"]
+    volumes:
+      - ..:/workspace:cached
+      - hf_cache:/root/.cache/huggingface
+    working_dir: /workspace
+    shm_size: "8gb"
+    environment:
+      - HF_HOME=/root/.cache/huggingface
+      - TOKENIZERS_PARALLELISM=false
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["0"]
+              capabilities: [gpu]
+
+volumes:
+  hf_cache:

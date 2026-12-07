@@ -1,0 +1,35 @@
+experiment_name: "inquiry_json_extraction"
+backend: "unsloth" # "unsloth" または "hf"
+
+model:
+  name: "Qwen/Qwen2.5-3B-Instruct"
+  max_seq_length: 1024
+  load_in_4bit: true
+
+lora:
+  r: 16
+  alpha: 16
+  dropout: 0.0
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+
+data:
+  train_path: "data/train.jsonl"
+  eval_path: "data/eval.jsonl"
+
+training:
+  output_dir: "outputs/inquiry_json_extraction"
+  per_device_train_batch_size: 2
+  gradient_accumulation_steps: 4
+  learning_rate: 2.0e-4
+  max_steps: 30
+  warmup_steps: 5
+  logging_steps: 5
+  seed: 42
+  export_merged_16bit: false # true で 16bit マージモデルも書き出し

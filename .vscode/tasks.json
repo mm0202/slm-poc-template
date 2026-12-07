@@ -1,0 +1,115 @@
+{
+  "version": "2.0.0",
+  "options": {
+    "cwd": "${workspaceFolder}"
+  },
+  "tasks": [
+    {
+      "label": "01: Check Env & GPU",
+      "type": "shell",
+      "command": "nvidia-smi && /opt/venv-train/bin/python -c \"import torch, unsloth; print('[train] OK | cuda:', torch.cuda.is_available())\" && /opt/venv-eval/bin/python -c \"import importlib.util, torch; assert importlib.util.find_spec('unsloth') is None, 'unsloth leaked into eval venv!'; print('[eval] OK (unsloth-free) | cuda:', torch.cuda.is_available())\"",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "02: Baseline Eval (No Adapter)",
+      "type": "shell",
+      "command": "/opt/venv-eval/bin/python",
+      "args": [
+        "-m",
+        "src.evaluate",
+        "--config",
+        "${input:configPath}",
+        "--report",
+        "outputs/eval_baseline.json"
+      ],
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "03: Train (LoRA / QLoRA)",
+      "type": "shell",
+      "command": "/opt/venv-train/bin/python",
+      "args": [
+        "-m",
+        "src.train",
+        "--config",
+        "${input:configPath}"
+      ],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "04: Post-Train Eval (Unsloth-Free)",
+      "type": "shell",
+      "command": "/opt/venv-eval/bin/python",
+      "args": [
+        "-m",
+        "src.evaluate",
+        "--config",
+        "${input:configPath}",
+        "--adapter",
+        "outputs/inquiry_json_extraction/${input:backend}/adapter",
+        "--report",
+        "outputs/eval_${input:backend}.json"
+      ],
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "05: Run Full PoC Pipeline",
+      "dependsOrder": "sequence",
+      "dependsOn": [
+        "02: Baseline Eval (No Adapter)",
+        "03: Train (LoRA / QLoRA)",
+        "04: Post-Train Eval (Unsloth-Free)"
+      ],
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "06: Export Lockfiles (For Delivery)",
+      "type": "shell",
+      "command": "uv pip freeze --python /opt/venv-train/bin/python > docker/requirements-train.lock && uv pip freeze --python /opt/venv-eval/bin/python > docker/requirements-eval.lock && ls -lh docker/*.lock",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "id": "configPath",
+      "type": "promptString",
+      "description": "使用する設定YAMLのパス",
+      "default": "configs/sample_json_extraction.yaml"
+    },
+    {
+      "id": "backend",
+      "type": "pickString",
+      "description": "評価対象のアダプタを学習したバックエンド",
+      "options": [
+        "unsloth",
+        "hf"
+      ],
+      "default": "unsloth"
+    }
+  ]
+}
