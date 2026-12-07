@@ -2,7 +2,9 @@
   "name": "SLM PoC Template (Train)",
   "dockerComposeFile": "docker-compose.yml",
   "service": "train",
-  "runServices": ["train"],
+  "runServices": [
+    "train"
+  ],
   "workspaceFolder": "/workspace",
   "shutdownAction": "stopCompose",
   "customizations": {
@@ -18,5 +20,13 @@
         "google.google-antigravity"
       ]
     }
-  }
+  },
+  "postCreateCommand": [
+    "bash",
+    ".devcontainer/commands/post-create.sh"
+  ],
+  "mounts": [
+    "source=codex-data,target=/home/vscode/.codex,type=volume",
+    "source=gemini-data,target=/home/vscode/.gemini,type=volume"
+  ]
 }
