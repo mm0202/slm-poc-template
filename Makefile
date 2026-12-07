@@ -37,10 +37,3 @@ lock:
 	uv pip freeze --python $(TRAIN_PY) > docker/requirements-train.lock
 	uv pip freeze --python $(EVAL_PY) > docker/requirements-eval.lock
 	ls -lh docker/*.lock
-
-
-# 納品用ロックファイル出力
-lock:
-	uv pip freeze --python $(TRAIN_PY) > docker/requirements-train.lock
-	uv pip freeze --python $(EVAL_PY) > docker/requirements-eval.lock
-	ls -lh docker/*.lock
