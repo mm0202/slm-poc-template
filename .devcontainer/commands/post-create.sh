@@ -1,2 +1,2 @@
 #!/usr/bin/env bash
-sudo chown vscode:vscode /home/vscode/.codex /home/vscode/.gemini
+sudo chown -R vscode:vscode /home/vscode/.codex /home/vscode/.gemini /home/vscode/.cache
