@@ -1,0 +1,16 @@
+{
+    "@now": {
+        "prefix": "@now",
+        "body": [
+            "@${CURRENT_YEAR}/${CURRENT_MONTH}/${CURRENT_DATE} ${CURRENT_HOUR}:${CURRENT_MINUTE}"
+        ]
+    },
+    "@mermaid": {
+        "prefix": "@mermaid",
+        "body": [
+            "```mermaid",
+            "%%{init: {\"flowchart\": {\"wrappingWidth\": 1000, \"useMaxWidth\": true}, \"themeVariables\": {\"fontSize\": \"15px\"}}}%%",
+            "```"
+        ]
+    }
+}
