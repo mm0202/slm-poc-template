@@ -1,0 +1,11 @@
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch
+torchvision
+unsloth>=2026.1
+transformers
+trl
+peft
+bitsandbytes
+accelerate
+datasets
+pyyaml

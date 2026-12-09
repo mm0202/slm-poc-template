@@ -1,0 +1,32 @@
+{
+  "name": "SLM PoC Template (Train)",
+  "dockerComposeFile": "docker-compose.yml",
+  "service": "train",
+  "runServices": [
+    "train"
+  ],
+  "workspaceFolder": "/workspace",
+  "shutdownAction": "stopCompose",
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "python.defaultInterpreterPath": "/opt/venv/bin/python",
+        "python.terminal.activateEnvironment": true
+      },
+      "extensions": [
+        "ms-python.python",
+        "charliermarsh.ruff",
+        "redhat.vscode-yaml",
+        "google.google-antigravity"
+      ]
+    }
+  },
+  "postCreateCommand": [
+    "bash",
+    ".devcontainer/commands/post-create.sh"
+  ],
+  "mounts": [
+    "source=codex-data,target=/home/vscode/.codex,type=volume",
+    "source=gemini-data,target=/home/vscode/.gemini,type=volume"
+  ]
+}

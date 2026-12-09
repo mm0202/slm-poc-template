@@ -1,0 +1,73 @@
+{
+  "version": "2.0.0",
+  "options": {
+    "cwd": "${workspaceFolder}"
+  },
+  "tasks": [
+    {
+      "label": "01: Check Env & GPU",
+      "type": "shell",
+      "command": "make",
+      "args": ["check"],
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "shared" }
+    },
+    {
+      "label": "02: Baseline Eval (No Adapter)",
+      "type": "shell",
+      "command": "make",
+      "args": ["baseline", "CONFIG=${input:configPath}"],
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "shared" }
+    },
+    {
+      "label": "03: Train (LoRA / QLoRA)",
+      "type": "shell",
+      "command": "make",
+      "args": ["train", "CONFIG=${input:configPath}"],
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "shared" }
+    },
+    {
+      "label": "04: Post-Train Eval (Unsloth-Free)",
+      "type": "shell",
+      "command": "make",
+      "args": ["eval", "CONFIG=${input:configPath}", "BACKEND=${input:backend}"],
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "shared" }
+    },
+    {
+      "label": "05: Run Full PoC Pipeline",
+      "type": "shell",
+      "command": "make",
+      "args": ["all", "CONFIG=${input:configPath}", "BACKEND=${input:backend}"],
+      "group": "test",
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "shared" }
+    },
+    {
+      "label": "06: Export Lockfiles (For Delivery)",
+      "type": "shell",
+      "command": "make",
+      "args": ["lock"],
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "shared" }
+    }
+  ],
+  "inputs": [
+    {
+      "id": "configPath",
+      "type": "promptString",
+      "description": "使用する設定YAMLのパス",
+      "default": "configs/sample_json_extraction.yaml"
+    },
+    {
+      "id": "backend",
+      "type": "pickString",
+      "description": "評価対象のアダプタを学習したバックエンド",
+      "options": ["unsloth", "hf"],
+      "default": "unsloth"
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+{"system": "問い合わせ文からJSONのみを出力してください。キーは category(billing/bug/feature), priority(high/medium/low), summary とします。", "input": "ログインボタンを押しても500エラーが出て業務が止まっています。", "expected": {"category": "bug", "priority": "high"}}
+{"system": "問い合わせ文からJSONのみを出力してください。キーは category(billing/bug/feature), priority(high/medium/low), summary とします。", "input": "領収書の宛名を法人名に変更して再発行してほしいです。", "expected": {"category": "billing", "priority": "medium"}}
+{"system": "問い合わせ文からJSONのみを出力してください。キーは category(billing/bug/feature), priority(high/medium/low), summary とします。", "input": "一覧画面にタグでの絞り込み機能があると助かります。", "expected": {"category": "feature", "priority": "low"}}
