@@ -17,7 +17,12 @@
         "ms-python.python",
         "charliermarsh.ruff",
         "redhat.vscode-yaml",
-        "google.google-antigravity"
+        "google.google-antigravity",
+        "yzhang.markdown-all-in-one",
+        "streetsidesoftware.code-spell-checker",
+        "DavidAnson.vscode-markdownlint",
+        "shd101wyy.markdown-preview-enhanced",
+        "bierner.github-markdown-preview"
       ]
     }
   },
@@ -26,6 +31,7 @@
     ".devcontainer/commands/post-create.sh"
   ],
   "mounts": [
+    "source=cache-data,target=/home/vscode/.cache,type=volume",
     "source=codex-data,target=/home/vscode/.codex,type=volume",
     "source=gemini-data,target=/home/vscode/.gemini,type=volume"
   ]
