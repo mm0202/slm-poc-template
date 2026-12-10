@@ -76,7 +76,7 @@ flowchart TD
     class LOCK delivery
 ```
 
-# SLM(小規模言語モデル) LoRA/QLoRA PoC の環境分離・バックエンド切替・内部処理フロー @2026/12/10 13:44 #checking
+# SLM(小規模言語モデル) LoRA/QLoRA PoC の環境分離・バックエンド切替・内部処理フロー @2026/12/10 13:44 #checked
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 1000, "useMaxWidth": true}, 'theme': 'base', 'themeVariables': { 'fontSize': '45px', 'fontFamily': 'sans-serif' }}}%%
