@@ -3,7 +3,8 @@
   "dockerComposeFile": "docker-compose.yml",
   "service": "train",
   "runServices": [
-    "train"
+    "train",
+    "optuna-dashboard"
   ],
   "workspaceFolder": "/workspace",
   "shutdownAction": "stopCompose",
@@ -27,7 +28,8 @@
         "streetsidesoftware.code-spell-checker",
         "DavidAnson.vscode-markdownlint",
         "shd101wyy.markdown-preview-enhanced",
-        "bierner.github-markdown-preview"
+        "bierner.github-markdown-preview",
+        "ms-vscode.makefile-tools"
       ]
     }
   },

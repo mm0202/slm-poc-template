@@ -91,11 +91,18 @@ class TestHpoStructureAndContracts(unittest.TestCase):
 
         dashboard = services["optuna-dashboard"]
         self.assertEqual(dashboard["image"], "ghcr.io/optuna/optuna-dashboard:v0.21.0")
-        self.assertEqual(dashboard["profiles"], ["hpo"])
+        self.assertNotIn("profiles", dashboard)
+        self.assertEqual(dashboard.get("restart"), "unless-stopped")
         self.assertEqual(dashboard["ports"], ["127.0.0.1:8080:8080"])
         self.assertIn("optuna_data:/opt/optuna", dashboard["volumes"])
         cmd_str = " ".join(str(x) for x in dashboard["command"])
         self.assertIn("--artifact-dir /opt/optuna/artifacts", cmd_str)
+
+        devcontainer = json.loads(
+            (REPO_ROOT / ".devcontainer/devcontainer.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(devcontainer["runServices"], ["train", "optuna-dashboard"])
+        self.assertEqual(devcontainer["shutdownAction"], "stopCompose")
 
     def test_dev_jsonl_schema_and_non_overlap(self) -> None:
         dev_rows = [

@@ -49,7 +49,7 @@ services:
 
   optuna-dashboard:
     image: ghcr.io/optuna/optuna-dashboard:v0.21.0
-    profiles: ["hpo"]
+    restart: unless-stopped
     ports:
       - "127.0.0.1:8080:8080"
     volumes:

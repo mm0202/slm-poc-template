@@ -22,12 +22,12 @@ SLM（小規模言語モデル）の LoRA / QLoRA ファインチューニング
 
 ### 1. コンテナを起動する
 
-VS Code でリポジトリを開き、コマンドパレットから **Dev Containers: Reopen in Container** を実行します。
+VS Code でリポジトリを開き、コマンドパレットから **Dev Containers: Reopen in Container** を実行します（`train` とともに `optuna-dashboard` も自動起動し、`http://127.0.0.1:8080` で常駐します）。
 
 Docker Compose を直接使う場合は以下で起動します。
 
 ```bash
-docker compose -f .devcontainer/docker-compose.yml up -d train
+docker compose -f .devcontainer/docker-compose.yml up -d
 docker compose -f .devcontainer/docker-compose.yml exec train bash
 ```
 
@@ -111,18 +111,20 @@ make hpo N_TRIALS=2
 - 探索空間やベース設定を変更したい場合は、同一 Study を延命せず `configs/hpo_sample.yaml` の `study_name` のバージョンを上げて実行してください。
 - DB を PostgreSQL 等へ切り替える場合は環境変数 `OPTUNA_STORAGE_URL` を設定します（未指定時は `sqlite:////opt/optuna/study.db`）。
 
-### 2. `optuna-dashboard` で探索結果を確認する（ホスト側シェル）
+### 2. `optuna-dashboard` で探索結果を確認する
 
-DevContainer 内には Docker CLI が無いため、ホスト側のターミナルから `hpo` プロファイルを起動します。
+VS Code DevContainer で開いている場合、`optuna-dashboard` はコンテナ起動時に自動で立ち上がり常駐しているため、そのままブラウザで `http://127.0.0.1:8080` を開くと試行スコアの推移や `failures.jsonl` などの Artifact を確認できます。
+
+ホスト側のターミナルから個別に起動・停止する場合は以下を実行します。
 
 ```bash
-docker compose -f .devcontainer/docker-compose.yml --profile hpo up -d optuna-dashboard
+docker compose -f .devcontainer/docker-compose.yml up -d optuna-dashboard
 ```
 
-起動後、ブラウザで `http://127.0.0.1:8080` を開くと、試行スコアの推移や `failures.jsonl` などの Artifact を確認できます。停止時は以下を実行します。
+停止時は以下を実行します。
 
 ```bash
-docker compose -f .devcontainer/docker-compose.yml --profile hpo stop optuna-dashboard
+docker compose -f .devcontainer/docker-compose.yml stop optuna-dashboard
 ```
 
 ### 3. 最良設定を昇格して最終評価・納品を行う
