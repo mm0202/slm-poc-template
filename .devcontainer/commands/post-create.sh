@@ -1,2 +1,14 @@
 #!/usr/bin/env bash
-sudo chown -R vscode:vscode /home/vscode/.codex /home/vscode/.gemini /home/vscode/.cache
+set -euo pipefail
+
+if id -u vscode >/dev/null 2>&1; then
+    sudo chown -R vscode:vscode /home/vscode/.codex /home/vscode/.gemini /home/vscode/.cache || true
+fi
+
+if [ "$(id -u)" -eq 0 ]; then
+    mkdir -p /opt/optuna/artifacts
+    chmod -R a+rwX /opt/optuna
+else
+    sudo mkdir -p /opt/optuna/artifacts
+    sudo chmod -R a+rwX /opt/optuna
+fi

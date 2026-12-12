@@ -23,3 +23,7 @@ COPY docker/requirements-eval.in /tmp/requirements-eval.in
 
 RUN uv pip install --python /opt/venv-train/bin/python --no-cache --torch-backend=cu128 --index-strategy unsafe-best-match -r /tmp/requirements-train.in \
     && uv pip install --python /opt/venv-eval/bin/python --no-cache --torch-backend=cu128 --index-strategy unsafe-best-match -r /tmp/requirements-eval.in
+
+COPY docker/requirements-hpo.in /tmp/requirements-hpo.in
+RUN uv venv /opt/venv-hpo --python 3.12 \
+    && uv pip install --python /opt/venv-hpo/bin/python --no-cache -r /tmp/requirements-hpo.in

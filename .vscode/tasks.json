@@ -53,6 +53,30 @@
       "args": ["lock"],
       "problemMatcher": [],
       "presentation": { "reveal": "always", "panel": "shared" }
+    },
+    {
+      "label": "07: Run HPO (Optuna)",
+      "type": "shell",
+      "command": "make",
+      "args": ["hpo", "HPO_CONFIG=${input:hpoConfigPath}", "N_TRIALS=${input:hpoNTrials}"],
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "shared" }
+    },
+    {
+      "label": "08: Promote Best HPO Config",
+      "type": "shell",
+      "command": "make",
+      "args": ["hpo-promote", "HPO_CONFIG=${input:hpoConfigPath}", "OUT=${input:hpoPromoteOut}"],
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "shared" }
+    },
+    {
+      "label": "09: Export Optuna DB Backup",
+      "type": "shell",
+      "command": "make",
+      "args": ["hpo-export", "OUT=${input:hpoExportOut}"],
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "shared" }
     }
   ],
   "inputs": [
@@ -68,6 +92,30 @@
       "description": "評価対象のアダプタを学習したバックエンド",
       "options": ["unsloth", "hf"],
       "default": "unsloth"
+    },
+    {
+      "id": "hpoConfigPath",
+      "type": "promptString",
+      "description": "使用する HPO 設定 YAML のパス",
+      "default": "configs/hpo_sample.yaml"
+    },
+    {
+      "id": "hpoNTrials",
+      "type": "promptString",
+      "description": "追加実行する HPO 試行数（空欄で YAML の n_trials を使用）",
+      "default": ""
+    },
+    {
+      "id": "hpoPromoteOut",
+      "type": "promptString",
+      "description": "昇格した設定 YAML の出力先パス",
+      "default": "configs/best_from_hpo.yaml"
+    },
+    {
+      "id": "hpoExportOut",
+      "type": "promptString",
+      "description": "Optuna DB バックアップの出力先パス",
+      "default": "outputs/optuna/study_backup.db"
     }
   ]
 }

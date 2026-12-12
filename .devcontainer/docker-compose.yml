@@ -6,6 +6,7 @@ services:
     volumes:
       - ..:/workspace:cached
       - hf_cache:/root/.cache/huggingface
+      - optuna_data:/opt/optuna
     working_dir: /workspace
     shm_size: "16gb"
     environment:
@@ -28,6 +29,7 @@ services:
     volumes:
       - ..:/workspace:cached
       - hf_cache:/root/.cache/huggingface
+      - optuna_data:/opt/optuna
     working_dir: /workspace
     shm_size: "8gb"
     environment:
@@ -41,5 +43,18 @@ services:
               device_ids: ["0"]
               capabilities: [gpu]
 
+  optuna-dashboard:
+    image: ghcr.io/optuna/optuna-dashboard:v0.21.0
+    profiles: ["hpo"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - optuna_data:/opt/optuna
+    command:
+      - "${OPTUNA_STORAGE_URL:-sqlite:////opt/optuna/study.db}"
+      - "--artifact-dir"
+      - "/opt/optuna/artifacts"
+
 volumes:
   hf_cache:
+  optuna_data:
