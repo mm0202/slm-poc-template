@@ -22,10 +22,10 @@ from optuna.samplers import TPESampler
 from optuna.trial import TrialState
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
-from sqlalchemy.engine.url import make_url
+from sqlalchemy.engine.url import URL, make_url
 import yaml
 
-DEFAULT_STORAGE_URL = "sqlite:////opt/optuna/study.db"
+DEFAULT_STORAGE_URL = "postgresql+psycopg2://optuna:optuna@postgres:5432/optuna"
 DEFAULT_ARTIFACT_DIR = "/opt/optuna/artifacts"
 DEFAULT_OUTPUT_ROOT = "outputs/hpo"
 DEFAULT_TRAIN_PY = "/opt/venv-train/bin/python"
@@ -353,7 +353,7 @@ def upload_trial_artifacts(
 
 
 # ---------------------------------------------------------------------------
-# Storage (SQLite WAL) and top-K adapter pruning
+# Storage (PostgreSQL / SQLite WAL) and top-K adapter pruning
 # ---------------------------------------------------------------------------
 
 
@@ -386,6 +386,8 @@ def create_storage(storage_url: str) -> optuna.storages.RDBStorage:
         if not event.contains(Engine, "connect", _configure_sqlite_connection):
             event.listen(Engine, "connect", _configure_sqlite_connection)
         engine_kwargs = {"connect_args": {"timeout": 30}}
+    elif url.drivername.startswith("postgresql"):
+        engine_kwargs = {"pool_pre_ping": True}
     return optuna.storages.RDBStorage(
         url=storage_url,
         engine_kwargs=engine_kwargs,
@@ -765,20 +767,15 @@ def promote_trial(
     return save_yaml(out_path, promoted_cfg, header_comment=header)
 
 
-def export_storage(out_path: str | Path, *, storage_url: str | None = None) -> Path:
-    """Create a consistent online backup of a SQLite Optuna storage database."""
-    resolved_url = resolve_storage_url(storage_url)
-    url = make_url(resolved_url)
-    if not url.drivername.startswith("sqlite") or not url.database or url.database == ":memory:":
-        raise ValueError(
-            f"export only supports file-backed SQLite storage URLs, got: {resolved_url}"
-        )
+def _export_sqlite_storage(url: URL, dst_path: Path) -> Path:
+    if not url.database or url.database == ":memory:":
+        safe_url = url.render_as_string(hide_password=True)
+        raise ValueError(f"SQLite export requires a file-backed database, got: {safe_url}")
 
     src_path = Path(url.database).resolve()
     if not src_path.exists():
         raise FileNotFoundError(f"Source SQLite database not found: {src_path}")
 
-    dst_path = Path(out_path).resolve()
     if src_path == dst_path:
         raise ValueError("Destination backup path must differ from source database path")
 
@@ -798,6 +795,90 @@ def export_storage(out_path: str | Path, *, storage_url: str | None = None) -> P
             tmp_path.unlink()
         raise
     return dst_path
+
+
+def _export_postgres_storage(
+    url: URL,
+    dst_path: Path,
+    *,
+    pg_dump_bin: str,
+    runner: Callable[..., subprocess.CompletedProcess[str]],
+) -> Path:
+    if not url.database:
+        safe_url = url.render_as_string(hide_password=True)
+        raise ValueError(f"PostgreSQL storage URL requires a database name: {safe_url}")
+
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = dst_path.with_suffix(dst_path.suffix + ".tmp")
+    if tmp_path.exists():
+        tmp_path.unlink()
+
+    cmd = [pg_dump_bin, "--no-owner", "--no-privileges", "--file", str(tmp_path)]
+    if url.host:
+        cmd.extend(["--host", url.host])
+    if url.port is not None:
+        cmd.extend(["--port", str(url.port)])
+    if url.username:
+        cmd.extend(["--username", url.username])
+    cmd.extend(["--dbname", url.database])
+
+    env = os.environ.copy()
+    if url.password is not None:
+        env["PGPASSWORD"] = url.password
+
+    try:
+        try:
+            proc = runner(
+                cmd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except FileNotFoundError as exc:
+            raise RuntimeError(
+                f"'{pg_dump_bin}' not found. Ensure postgresql-client is installed "
+                "(rebuild the container if needed)."
+            ) from exc
+
+        if proc.returncode != 0:
+            details = (proc.stderr or proc.stdout or "").strip()
+            msg = f"pg_dump failed with exit code {proc.returncode}"
+            if details:
+                msg = f"{msg}: {details}"
+            raise RuntimeError(msg)
+
+        tmp_path.replace(dst_path)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink()
+        raise
+    return dst_path
+
+
+def export_storage(
+    out_path: str | Path,
+    *,
+    storage_url: str | None = None,
+    pg_dump_bin: str = "pg_dump",
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> Path:
+    """Create a consistent backup of an Optuna PostgreSQL or SQLite storage database."""
+    resolved_url = resolve_storage_url(storage_url)
+    url = make_url(resolved_url)
+    dst_path = Path(out_path).resolve()
+
+    if url.drivername.startswith("postgresql"):
+        return _export_postgres_storage(
+            url, dst_path, pg_dump_bin=pg_dump_bin, runner=runner
+        )
+    if url.drivername.startswith("sqlite") and url.database and url.database != ":memory:":
+        return _export_sqlite_storage(url, dst_path)
+
+    safe_url = url.render_as_string(hide_password=True)
+    raise ValueError(
+        f"export only supports PostgreSQL or file-backed SQLite storage URLs, got: {safe_url}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -829,8 +910,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     promote_p.add_argument("--storage", default=None, help="Override Optuna storage URL")
 
-    export_p = subparsers.add_parser("export", help="Export an online backup of SQLite study DB")
-    export_p.add_argument("--out", required=True, help="Destination SQLite backup path")
+    export_p = subparsers.add_parser(
+        "export", help="Export a backup of PostgreSQL or SQLite study DB"
+    )
+    export_p.add_argument(
+        "--out", required=True, help="Destination backup path (e.g. study_backup.sql)"
+    )
     export_p.add_argument("--storage", default=None, help="Override Optuna storage URL")
 
     return parser

@@ -12,7 +12,7 @@ check:
 	nvidia-smi
 	$(TRAIN_PY) -c "import torch, unsloth; print('[train] OK | cuda:', torch.cuda.is_available())"
 	$(EVAL_PY) -c "import importlib.util, torch; assert importlib.util.find_spec('unsloth') is None, 'unsloth leaked into eval venv!'; assert importlib.util.find_spec('optuna') is None, 'optuna leaked into eval venv!'; print('[eval] OK (unsloth-free, optuna-free) | cuda:', torch.cuda.is_available())"
-	$(HPO_PY) -c "import importlib.util, optuna, yaml; assert importlib.util.find_spec('torch') is None, 'torch leaked into hpo venv!'; assert importlib.util.find_spec('unsloth') is None, 'unsloth leaked into hpo venv!'; print('[hpo] OK (ml-free) | optuna:', optuna.__version__)"
+	$(HPO_PY) -c "import importlib.util, optuna, psycopg2, yaml; assert importlib.util.find_spec('torch') is None, 'torch leaked into hpo venv!'; assert importlib.util.find_spec('unsloth') is None, 'unsloth leaked into hpo venv!'; print('[hpo] OK (ml-free) | optuna:', optuna.__version__, '| psycopg2:', psycopg2.__version__)"
 
 # アダプタなしのベースライン評価
 baseline:
@@ -54,7 +54,7 @@ hpo-promote:
 		--out $(or $(OUT),configs/best_from_hpo.yaml) \
 		$(if $(TRIAL),--trial-number $(TRIAL),)
 
-# Optuna SQLite DB のオンラインスナップショットを出力
+# Optuna Study DB のバックアップ（PostgreSQL ダンプ / SQLite スナップショット）を出力
 hpo-export:
 	$(HPO_PY) -m src.hpo export \
-		--out $(or $(OUT),outputs/optuna/study_backup.db)
+		--out $(or $(OUT),outputs/optuna/study_backup.sql)

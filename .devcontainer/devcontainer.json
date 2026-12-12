@@ -3,6 +3,7 @@
   "dockerComposeFile": "docker-compose.yml",
   "service": "train",
   "runServices": [
+    "postgres",
     "train",
     "optuna-dashboard"
   ],

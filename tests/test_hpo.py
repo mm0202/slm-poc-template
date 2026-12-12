@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from typing import Any
+from unittest.mock import patch
 
 import optuna
 from optuna.artifacts import get_all_artifact_meta
@@ -17,10 +18,12 @@ from optuna.trial import TrialState
 import yaml
 
 from src.hpo import (
+    DEFAULT_STORAGE_URL,
     SubprocessTrialExecutor,
     TrialExecutionError,
     TrialResult,
     classify_error,
+    create_storage,
     export_storage,
     load_yaml,
     promote_trial,
@@ -40,11 +43,12 @@ class TestHpoStructureAndContracts(unittest.TestCase):
             for line in hpo_reqs
             if line.strip() and not line.strip().startswith("#")
         }
-        self.assertEqual(hpo_pkgs, {"optuna", "pyyaml"})
+        self.assertEqual(hpo_pkgs, {"optuna", "psycopg2-binary", "pyyaml"})
 
         for req_name in ("docker/requirements-train.in", "docker/requirements-eval.in"):
             text = (REPO_ROOT / req_name).read_text(encoding="utf-8").lower()
             self.assertNotIn("optuna", text)
+            self.assertNotIn("psycopg2", text)
 
         self.assertIsNotNone(importlib.util.find_spec("optuna"))
         self.assertIsNotNone(importlib.util.find_spec("yaml"))
@@ -87,21 +91,65 @@ class TestHpoStructureAndContracts(unittest.TestCase):
         services = compose["services"]
 
         self.assertIn("optuna_data", compose["volumes"])
+        self.assertIn("optuna_postgres_data", compose["volumes"])
         self.assertIn("optuna_data:/opt/optuna", services["train"]["volumes"])
+        self.assertEqual(
+            services["train"]["depends_on"]["postgres"]["condition"], "service_healthy"
+        )
+        train_env = [str(item) for item in services["train"]["environment"]]
+        self.assertTrue(
+            any(
+                item.startswith("OPTUNA_STORAGE_URL=") and "postgresql+psycopg2://" in item
+                for item in train_env
+            )
+        )
+
+        postgres = services["postgres"]
+        self.assertEqual(postgres["image"], "postgres:16-alpine")
+        self.assertEqual(postgres.get("restart"), "unless-stopped")
+        self.assertNotIn("ports", postgres)
+        self.assertIn("optuna_postgres_data:/var/lib/postgresql/data", postgres["volumes"])
+        health_cmd = " ".join(str(x) for x in postgres["healthcheck"]["test"])
+        self.assertIn("pg_isready", health_cmd)
+
+        db_init = services["optuna-db-init"]
+        self.assertEqual(db_init["image"], "ghcr.io/optuna/optuna-dashboard:v0.21.0")
+        self.assertNotIn("profiles", db_init)
+        self.assertNotIn("ports", db_init)
+        self.assertEqual(db_init.get("restart"), "on-failure:5")
+        self.assertEqual(db_init["depends_on"]["postgres"]["condition"], "service_healthy")
+        self.assertIn("optuna_data:/opt/optuna", db_init["volumes"])
+        db_init_env = [str(item) for item in db_init["environment"]]
+        self.assertTrue(
+            any(
+                item.startswith("OPTUNA_STORAGE_URL=") and "postgresql+psycopg2://" in item
+                for item in db_init_env
+            )
+        )
+        self.assertEqual(db_init["entrypoint"], ["python3", "-c"])
+        db_init_cmd = " ".join(str(x) for x in db_init["command"])
+        self.assertIn("RDBStorage", db_init_cmd)
+        self.assertIn("skip_compatibility_check=True", db_init_cmd)
 
         dashboard = services["optuna-dashboard"]
         self.assertEqual(dashboard["image"], "ghcr.io/optuna/optuna-dashboard:v0.21.0")
         self.assertNotIn("profiles", dashboard)
         self.assertEqual(dashboard.get("restart"), "unless-stopped")
+        self.assertEqual(dashboard["depends_on"]["postgres"]["condition"], "service_healthy")
+        self.assertEqual(
+            dashboard["depends_on"]["optuna-db-init"]["condition"],
+            "service_completed_successfully",
+        )
         self.assertEqual(dashboard["ports"], ["127.0.0.1:8080:8080"])
         self.assertIn("optuna_data:/opt/optuna", dashboard["volumes"])
         cmd_str = " ".join(str(x) for x in dashboard["command"])
+        self.assertIn("postgresql+psycopg2://", cmd_str)
         self.assertIn("--artifact-dir /opt/optuna/artifacts", cmd_str)
 
         devcontainer = json.loads(
             (REPO_ROOT / ".devcontainer/devcontainer.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(devcontainer["runServices"], ["train", "optuna-dashboard"])
+        self.assertEqual(devcontainer["runServices"], ["postgres", "train", "optuna-dashboard"])
         self.assertEqual(devcontainer["shutdownAction"], "stopCompose")
 
     def test_dev_jsonl_schema_and_non_overlap(self) -> None:
@@ -424,7 +472,7 @@ class TestHpoBehavior(unittest.TestCase):
             )
             self.assertEqual(len(exported_study.trials), len(study.trials))
 
-            # Non-SQLite export fails cleanly with non-zero exit code
+            # Unsupported storage export fails cleanly with non-zero exit code and hides password
             bad_proc = subprocess.run(
                 [
                     sys.executable,
@@ -432,9 +480,9 @@ class TestHpoBehavior(unittest.TestCase):
                     "src.hpo",
                     "export",
                     "--out",
-                    str(tmp / "unused.db"),
+                    str(tmp / "unused.sql"),
                     "--storage",
-                    "postgresql://user:pass@localhost:5432/optuna",
+                    "mysql://user:secret_pass@localhost:3306/optuna",
                 ],
                 cwd=REPO_ROOT,
                 capture_output=True,
@@ -442,7 +490,82 @@ class TestHpoBehavior(unittest.TestCase):
                 check=False,
             )
             self.assertNotEqual(bad_proc.returncode, 0)
-            self.assertIn("sqlite", bad_proc.stderr.lower())
+            self.assertIn("postgresql", bad_proc.stderr.lower())
+            self.assertNotIn("secret_pass", bad_proc.stderr)
+
+    def test_b5_postgres_storage_and_export(self) -> None:
+        self.assertTrue(DEFAULT_STORAGE_URL.startswith("postgresql+psycopg2://"))
+
+        with patch("src.hpo.optuna.storages.RDBStorage") as mock_rdb:
+            create_storage(DEFAULT_STORAGE_URL)
+            mock_rdb.assert_called_once_with(
+                url=DEFAULT_STORAGE_URL,
+                engine_kwargs={"pool_pre_ping": True},
+                heartbeat_interval=60,
+                grace_period=300,
+            )
+
+        pg_url = "postgresql+psycopg2://optuna_user:s3cr3t@pg-host:5433/optuna_db"
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            out_sql = tmp / "backup/study_backup.sql"
+            captured: dict[str, Any] = {}
+
+            def fake_pg_dump(
+                cmd: list[str], *, env: dict[str, str], **_kwargs: Any
+            ) -> subprocess.CompletedProcess[str]:
+                captured["cmd"] = cmd
+                captured["env"] = env
+                file_idx = cmd.index("--file") + 1
+                Path(cmd[file_idx]).write_text("-- PostgreSQL dump\n", encoding="utf-8")
+                return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+            exported = export_storage(out_sql, storage_url=pg_url, runner=fake_pg_dump)
+            self.assertEqual(exported, out_sql.resolve())
+            self.assertTrue(out_sql.exists())
+            self.assertEqual(out_sql.read_text(encoding="utf-8"), "-- PostgreSQL dump\n")
+            self.assertFalse(out_sql.with_suffix(".sql.tmp").exists())
+
+            cmd = captured["cmd"]
+            self.assertEqual(cmd[0], "pg_dump")
+            self.assertIn("--no-owner", cmd)
+            self.assertIn("--no-privileges", cmd)
+            self.assertIn("--host", cmd)
+            self.assertEqual(cmd[cmd.index("--host") + 1], "pg-host")
+            self.assertIn("--port", cmd)
+            self.assertEqual(cmd[cmd.index("--port") + 1], "5433")
+            self.assertIn("--username", cmd)
+            self.assertEqual(cmd[cmd.index("--username") + 1], "optuna_user")
+            self.assertIn("--dbname", cmd)
+            self.assertEqual(cmd[cmd.index("--dbname") + 1], "optuna_db")
+            self.assertNotIn("s3cr3t", " ".join(cmd))
+            self.assertEqual(captured["env"].get("PGPASSWORD"), "s3cr3t")
+
+            # Failure cleans up temporary file and raises RuntimeError
+            fail_sql = tmp / "backup/failed.sql"
+
+            def fake_pg_dump_fail(
+                cmd: list[str], **_kwargs: Any
+            ) -> subprocess.CompletedProcess[str]:
+                file_idx = cmd.index("--file") + 1
+                Path(cmd[file_idx]).write_text("partial", encoding="utf-8")
+                return subprocess.CompletedProcess(
+                    args=cmd, returncode=1, stdout="", stderr="connection refused"
+                )
+
+            with self.assertRaises(RuntimeError) as fail_ctx:
+                export_storage(fail_sql, storage_url=pg_url, runner=fake_pg_dump_fail)
+            self.assertIn("connection refused", str(fail_ctx.exception))
+            self.assertFalse(fail_sql.exists())
+            self.assertFalse(fail_sql.with_suffix(".sql.tmp").exists())
+
+            # Missing pg_dump binary raises clear RuntimeError
+            def fake_pg_dump_missing(*_args: Any, **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+                raise FileNotFoundError("pg_dump")
+
+            with self.assertRaises(RuntimeError) as missing_ctx:
+                export_storage(fail_sql, storage_url=pg_url, runner=fake_pg_dump_missing)
+            self.assertIn("postgresql-client", str(missing_ctx.exception))
 
 
 if __name__ == "__main__":

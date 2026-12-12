@@ -11,9 +11,13 @@ services:
     shm_size: "16gb"
     env_file:
       - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
       - HF_HOME=/opt/hf_cache
       - TOKENIZERS_PARALLELISM=false
+      - OPTUNA_STORAGE_URL=${OPTUNA_STORAGE_URL:-postgresql+psycopg2://optuna:optuna@postgres:5432/optuna}
     command: sleep infinity
     deploy:
       resources:
@@ -47,18 +51,55 @@ services:
               device_ids: ["0"]
               capabilities: [gpu]
 
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-optuna}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-optuna}
+      POSTGRES_DB: ${POSTGRES_DB:-optuna}
+    volumes:
+      - optuna_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-optuna} -d ${POSTGRES_DB:-optuna}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  optuna-db-init:
+    image: ghcr.io/optuna/optuna-dashboard:v0.21.0
+    restart: "on-failure:5"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - optuna_data:/opt/optuna
+    environment:
+      - OPTUNA_STORAGE_URL=${OPTUNA_STORAGE_URL:-postgresql+psycopg2://optuna:optuna@postgres:5432/optuna}
+    entrypoint:
+      - python3
+      - -c
+    command:
+      - "import os, optuna; optuna.storages.RDBStorage(os.environ['OPTUNA_STORAGE_URL'], skip_compatibility_check=True)"
+
   optuna-dashboard:
     image: ghcr.io/optuna/optuna-dashboard:v0.21.0
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      optuna-db-init:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
       - optuna_data:/opt/optuna
     command:
-      - "${OPTUNA_STORAGE_URL:-sqlite:////opt/optuna/study.db}"
+      - "${OPTUNA_STORAGE_URL:-postgresql+psycopg2://optuna:optuna@postgres:5432/optuna}"
       - "--artifact-dir"
       - "/opt/optuna/artifacts"
 
 volumes:
   hf_cache:
   optuna_data:
+  optuna_postgres_data:

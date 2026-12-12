@@ -22,7 +22,7 @@ SLM（小規模言語モデル）の LoRA / QLoRA ファインチューニング
 
 ### 1. コンテナを起動する
 
-VS Code でリポジトリを開き、コマンドパレットから **Dev Containers: Reopen in Container** を実行します（`train` とともに `optuna-dashboard` も自動起動し、`http://127.0.0.1:8080` で常駐します）。
+VS Code でリポジトリを開き、コマンドパレットから **Dev Containers: Reopen in Container** を実行します（`postgres`・`train`・`optuna-dashboard` が自動起動し、`http://127.0.0.1:8080` で常駐します）。
 
 Docker Compose を直接使う場合は以下で起動します。
 
@@ -65,7 +65,7 @@ make all
 | `make all` | `baseline` → `train` → `eval` 一括実行 |
 | `make hpo` | Optuna によるハイパーパラメータ探索（`dev.jsonl` 使用） |
 | `make hpo-promote` | 最良（または指定）試行の設定を通常 YAML へ昇格 |
-| `make hpo-export` | Optuna SQLite DB のオンラインスナップショット出力 |
+| `make hpo-export` | Optuna Study DB のバックアップ出力（PostgreSQL ダンプ / SQLite 対応） |
 | `make lock` | `docker/*.lock` の書き出し |
 
 * 設定ファイルやバックエンドは引数で指定できます。
@@ -107,9 +107,9 @@ make hpo N_TRIALS=2
 ```
 
 - 各試行の成果物は `outputs/hpo/<study_name>/trial_<number>/` に隔離保存され、完了済み上位 `keep_top_k_adapters` 件以外のアダプタ重みは自動整理されます。
-- Study DB（`study.db`）と軽量テキスト Artifact（`trial_config.yaml`, `eval.json`, `failures.jsonl`, `error.log`）は Docker ボリューム `optuna_data`（`/opt/optuna`）に保存されます。
+- Study DB は PostgreSQL（`postgres` サービス / Docker ボリューム `optuna_postgres_data`）に保存され、軽量テキスト Artifact（`trial_config.yaml`, `eval.json`, `failures.jsonl`, `error.log`）は Docker ボリューム `optuna_data`（`/opt/optuna/artifacts`）に保存されます。
 - 探索空間やベース設定を変更したい場合は、同一 Study を延命せず `configs/hpo_sample.yaml` の `study_name` のバージョンを上げて実行してください。
-- DB を PostgreSQL 等へ切り替える場合は環境変数 `OPTUNA_STORAGE_URL` を設定します（未指定時は `sqlite:////opt/optuna/study.db`）。
+- 接続先は環境変数 `OPTUNA_STORAGE_URL` で変更できます（既定: `postgresql+psycopg2://optuna:optuna@postgres:5432/optuna`）。
 
 ### 2. `optuna-dashboard` で探索結果を確認する
 
@@ -139,10 +139,10 @@ make lock
 
 ### 4. Optuna DB のバックアップを取り出す
 
-ホスト側・リポジトリ配下へ SQLite DB スナップショットを安全に書き出す場合は `hpo-export` を使用します。
+ホスト側・リポジトリ配下へ Study DB バックアップ（PostgreSQL の場合は SQL ダンプ、SQLite の場合はオンラインスナップショット）を書き出す場合は `hpo-export` を使用します。
 
 ```bash
-make hpo-export OUT=outputs/optuna/study_backup.db
+make hpo-export OUT=outputs/optuna/study_backup.sql
 ```
 
 ## 独自タスクへのカスタマイズ

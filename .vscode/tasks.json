@@ -115,7 +115,7 @@
       "id": "hpoExportOut",
       "type": "promptString",
       "description": "Optuna DB バックアップの出力先パス",
-      "default": "outputs/optuna/study_backup.db"
+      "default": "outputs/optuna/study_backup.sql"
     }
   ]
 }
