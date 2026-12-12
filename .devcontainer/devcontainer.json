@@ -1,5 +1,5 @@
 {
-  "name": "SLM PoC Template (Train)",
+  "name": "slm-poc-template",
   "dockerComposeFile": "docker-compose.yml",
   "service": "train",
   "runServices": [
