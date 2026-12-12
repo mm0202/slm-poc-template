@@ -226,3 +226,7 @@ __marimo__/
 unsloth_compiled_cache/
 outputs/
 .ignore/
+configs/best_from_hpo.yaml
+docker/requirements-eval.lock
+docker/requirements-train.lock
+uv.lock
