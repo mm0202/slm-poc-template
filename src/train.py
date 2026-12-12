@@ -13,11 +13,16 @@ from src.model_loader import load_model_and_tokenizer
 
 
 def resolve_warmup_kwargs(train_cfg: dict[str, Any], sft_config_cls: type) -> dict[str, Any]:
-    """Resolve warmup arguments across transformers/trl versions (warmup_ratio vs float warmup_steps)."""
+    """transformers / trl のバージョン差異を吸収する。
+
+    warmup 引数（warmup_ratio または float 型 warmup_steps）を解決して返す。
+    """
     if train_cfg.get("warmup_ratio") is not None:
         ratio = float(train_cfg["warmup_ratio"])
         if not 0.0 <= ratio < 1.0:
-            raise ValueError(f"training.warmup_ratio must be in [0.0, 1.0), got {ratio}")
+            raise ValueError(
+                f"training.warmup_ratio は 0.0 以上 1.0 未満で指定してください（指定値: {ratio}）"
+            )
         params = inspect.signature(sft_config_cls.__init__).parameters
         if "warmup_ratio" in params:
             return {"warmup_steps": 0, "warmup_ratio": ratio}
@@ -27,11 +32,11 @@ def resolve_warmup_kwargs(train_cfg: dict[str, Any], sft_config_cls: type) -> di
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--config", required=True, help="Path to YAML config")
+    parser.add_argument("--config", required=True, help="設定 YAML ファイルのパス")
     parser.add_argument(
         "--output-dir",
         default=None,
-        help="Override output directory (defaults to <training.output_dir>/<backend>)",
+        help="出力先ディレクトリを上書き（既定: <training.output_dir>/<backend>）",
     )
     args = parser.parse_args()
 

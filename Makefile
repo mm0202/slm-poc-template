@@ -11,8 +11,8 @@ HPO_PY     := /opt/venv-hpo/bin/python
 check:
 	nvidia-smi
 	$(TRAIN_PY) -c "import torch, unsloth; print('[train] OK | cuda:', torch.cuda.is_available())"
-	$(EVAL_PY) -c "import importlib.util, torch; assert importlib.util.find_spec('unsloth') is None, 'unsloth leaked into eval venv!'; assert importlib.util.find_spec('optuna') is None, 'optuna leaked into eval venv!'; print('[eval] OK (unsloth-free, optuna-free) | cuda:', torch.cuda.is_available())"
-	$(HPO_PY) -c "import importlib.util, optuna, psycopg2, yaml; assert importlib.util.find_spec('torch') is None, 'torch leaked into hpo venv!'; assert importlib.util.find_spec('unsloth') is None, 'unsloth leaked into hpo venv!'; print('[hpo] OK (ml-free) | optuna:', optuna.__version__, '| psycopg2:', psycopg2.__version__)"
+	$(EVAL_PY) -c "import importlib.util, torch; assert importlib.util.find_spec('unsloth') is None, 'eval venv に unsloth が混入しています'; assert importlib.util.find_spec('optuna') is None, 'eval venv に optuna が混入しています'; print('[eval] OK (unsloth-free, optuna-free) | cuda:', torch.cuda.is_available())"
+	$(HPO_PY) -c "import importlib.util, optuna, psycopg2, yaml; assert importlib.util.find_spec('torch') is None, 'hpo venv に torch が混入しています'; assert importlib.util.find_spec('unsloth') is None, 'hpo venv に unsloth が混入しています'; print('[hpo] OK (ml-free) | optuna:', optuna.__version__, '| psycopg2:', psycopg2.__version__)"
 
 # アダプタなしのベースライン評価
 baseline:

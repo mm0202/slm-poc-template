@@ -40,5 +40,5 @@ if [ -f pyproject.toml ]; then
     fi
     uv sync --extra dev --extra eval
 else
-    echo "DevContainer ready. Hand DESIGN.md to the coding agent."
+    echo "DevContainer の準備が完了しました。DESIGN.md をコーディングエージェントに渡してください。"
 fi

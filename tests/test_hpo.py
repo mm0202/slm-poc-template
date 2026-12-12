@@ -34,7 +34,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 class TestHpoStructureAndContracts(unittest.TestCase):
-    """Structural and dependency-boundary verification (S-1, S-2, S-4, data contract)."""
+    """構造・依存境界の検証（S-1, S-2, S-4, データ契約）。"""
 
     def test_s1_dependency_isolation(self) -> None:
         hpo_reqs = (REPO_ROOT / "docker/requirements-hpo.in").read_text(encoding="utf-8").splitlines()
@@ -55,7 +55,7 @@ class TestHpoStructureAndContracts(unittest.TestCase):
         for forbidden in ("torch", "unsloth", "transformers", "peft", "trl"):
             self.assertIsNone(
                 importlib.util.find_spec(forbidden),
-                f"ML package '{forbidden}' must not be installed in HPO venv",
+                f"ML パッケージ '{forbidden}' が HPO 用仮想環境に混入しています",
             )
 
     def test_s2_ast_import_boundary(self) -> None:
@@ -84,7 +84,9 @@ class TestHpoStructureAndContracts(unittest.TestCase):
             for mod in sorted(imported)
             if any(mod == bad or mod.startswith(f"{bad}.") for bad in forbidden_roots)
         ]
-        self.assertEqual(violations, [], f"Forbidden direct imports in src/hpo.py: {violations}")
+        self.assertEqual(
+            violations, [], f"src/hpo.py に禁止された直接インポートがあります: {violations}"
+        )
 
     def test_s4_compose_isolation_and_port_boundary(self) -> None:
         compose = load_yaml(REPO_ROOT / ".devcontainer/docker-compose.yml")
@@ -190,7 +192,7 @@ class TestHpoStructureAndContracts(unittest.TestCase):
 
 
 class TestHpoBehavior(unittest.TestCase):
-    """Behavioral verification without GPU (B-1 through B-4)."""
+    """GPU 不要の振る舞い検証（B-1〜B-5）。"""
 
     def _write_temp_configs(
         self,
@@ -260,7 +262,7 @@ class TestHpoBehavior(unittest.TestCase):
             self.assertEqual(len(study.trials), 4)
             self.assertTrue(all(t.state == TrialState.COMPLETE for t in study.trials))
 
-            # Trial 0 matches base_config defaults and does not search fixed fields
+            # Trial 0 は base_config の既定値と一致し、固定フィールドは探索対象に含まれない
             t0 = study.trials[0]
             self.assertAlmostEqual(
                 float(t0.params["training.learning_rate"]),
@@ -282,7 +284,7 @@ class TestHpoBehavior(unittest.TestCase):
             self.assertEqual(t0.user_attrs["seed"], base_cfg["training"]["seed"])
             self.assertEqual(t0.user_attrs["load_in_4bit"], base_cfg["model"]["load_in_4bit"])
 
-            # Every trial registered lightweight text artifacts only (no model weights)
+            # 各試行ではモデル重みを除いた軽量テキスト Artifact のみ登録される
             study_out = output_root / "inquiry_json_extraction_v1"
             for trial in study.trials:
                 metas = get_all_artifact_meta(trial, storage=study._storage)
@@ -290,15 +292,22 @@ class TestHpoBehavior(unittest.TestCase):
                 self.assertEqual(filenames, {"trial_config.yaml", "eval.json", "failures.jsonl"})
 
                 tdir = study_out / f"trial_{trial.number:04d}"
-                for keep_file in ("trial_config.yaml", "train_meta.json", "eval.json", "failures.jsonl"):
-                    self.assertTrue((tdir / keep_file).exists(), f"Missing {keep_file} in {tdir}")
+                for keep_file in (
+                    "trial_config.yaml",
+                    "train_meta.json",
+                    "eval.json",
+                    "failures.jsonl",
+                ):
+                    self.assertTrue(
+                        (tdir / keep_file).exists(), f"{tdir} に {keep_file} が存在しません"
+                    )
 
-            # At most keep_top_k_adapters (2) adapter directories remain
+            # 残存するアダプタディレクトリは最大 keep_top_k_adapters (2) 件まで
             remaining_adapters = list(study_out.glob("trial_*/adapter"))
             self.assertLessEqual(len(remaining_adapters), 2)
             self.assertGreater(len(remaining_adapters), 0)
 
-            # Resuming the same study adds 1 more trial without re-enqueuing Trial 0
+            # 同一 Study を再開すると Trial 0 を再投入せず 1 試行だけ追加される
             resumed = run_hpo(
                 hpo_cfg_path,
                 n_trials=1,
@@ -325,18 +334,20 @@ class TestHpoBehavior(unittest.TestCase):
                     output_root=tmp / "outputs",
                     dry_run=True,
                 )
-            self.assertIn("leak", str(ctx.exception).lower())
-            self.assertFalse(db_path.exists(), "No study DB or trials should be created on leak")
+            self.assertIn("データリーク", str(ctx.exception))
+            self.assertFalse(
+                db_path.exists(), "データリーク時は Study DB や試行が作成されてはいけません"
+            )
 
     def test_b3_oom_and_subprocess_failure_resilience(self) -> None:
-        # 1. Unit test error classification across all 4 categories
+        # 1. 4 区分すべてのエラー分類を単体検証
         self.assertEqual(classify_error("train", "torch.OutOfMemoryError: CUDA out of memory"), "OOM")
         self.assertEqual(classify_error("eval", "RuntimeError: CUBLAS_STATUS_ALLOC_FAILED"), "OOM")
         self.assertEqual(classify_error("train", "", timed_out=True), "TIMEOUT")
         self.assertEqual(classify_error("train", "ValueError: bad dataset"), "TRAIN_ERROR")
         self.assertEqual(classify_error("eval", "KeyError: expected"), "EVAL_ERROR")
 
-        # 2. Unit test SubprocessTrialExecutor error mapping with fake runner
+        # 2. モック runner による SubprocessTrialExecutor のエラー種別マッピング検証
         def fake_oom_runner(*_args: Any, **_kwargs: Any) -> subprocess.CompletedProcess[str]:
             return subprocess.CompletedProcess(
                 args=["python"], returncode=1, stdout="", stderr="CUDA out of memory"
@@ -356,7 +367,7 @@ class TestHpoBehavior(unittest.TestCase):
                 )
             self.assertEqual(exc_ctx.exception.error_type, "OOM")
 
-        # 3. End-to-end resilience: Trial 1 fails with OOM, Trials 0/2/3 complete normally
+        # 3. エンドツーエンドの耐障害性検証: Trial 1 が OOM で失敗しても Trial 0/2/3 は正常完了する
         class FailOnceExecutor:
             def run(
                 self,
@@ -371,7 +382,9 @@ class TestHpoBehavior(unittest.TestCase):
                 del trial_config, trial_config_path, eval_path, timeout_sec
                 if trial_number == 1:
                     (trial_dir / "adapter").mkdir(parents=True, exist_ok=True)
-                    raise TrialExecutionError("OOM", "Simulated OOM", log_text="CUDA out of memory")
+                    raise TrialExecutionError(
+                        "OOM", "テスト用の疑似 OOM", log_text="CUDA out of memory"
+                    )
                 (trial_dir / "adapter").mkdir(parents=True, exist_ok=True)
                 train_meta = {"train_loss": 0.4, "elapsed_sec": 0.1, "peak_vram_gb": 1.0}
                 eval_report = {
@@ -436,7 +449,7 @@ class TestHpoBehavior(unittest.TestCase):
             promote_trial(hpo_cfg_path, best_out, storage_url=storage_url)
             promoted = load_yaml(best_out)
 
-            # Standard schema preserved, no Optuna keys, eval_path untouched
+            # 標準スキーマを維持し、Optuna 専用キーを含まず、eval_path も変更されない
             self.assertEqual(set(promoted.keys()), set(base_cfg.keys()))
             self.assertEqual(promoted["data"]["eval_path"], base_cfg["data"]["eval_path"])
             self.assertNotIn("search_space", promoted)
@@ -455,13 +468,13 @@ class TestHpoBehavior(unittest.TestCase):
             )
             self.assertEqual(promoted["training"]["max_steps"], best_params["training.max_steps"])
 
-            # Specific trial promotion
+            # 試行番号を指定した昇格
             trial0_out = tmp / "trial0.yaml"
             promote_trial(hpo_cfg_path, trial0_out, trial_number=0, storage_url=storage_url)
             promoted0 = load_yaml(trial0_out)
             self.assertEqual(promoted0["lora"]["r"], base_cfg["lora"]["r"])
 
-            # Export DB snapshot and verify contents from independent connection
+            # DB スナップショットをエクスポートし、独立した接続から内容を検証
             backup_path = tmp / "backup/study_backup.db"
             export_storage(backup_path, storage_url=storage_url)
             self.assertTrue(backup_path.exists())
@@ -472,7 +485,7 @@ class TestHpoBehavior(unittest.TestCase):
             )
             self.assertEqual(len(exported_study.trials), len(study.trials))
 
-            # Unsupported storage export fails cleanly with non-zero exit code and hides password
+            # 未対応ストレージへのエクスポートは非ゼロ終了し、パスワードを露出しない
             bad_proc = subprocess.run(
                 [
                     sys.executable,
@@ -541,7 +554,7 @@ class TestHpoBehavior(unittest.TestCase):
             self.assertNotIn("s3cr3t", " ".join(cmd))
             self.assertEqual(captured["env"].get("PGPASSWORD"), "s3cr3t")
 
-            # Failure cleans up temporary file and raises RuntimeError
+            # 失敗時は一時ファイルを削除し RuntimeError を送出する
             fail_sql = tmp / "backup/failed.sql"
 
             def fake_pg_dump_fail(
@@ -559,7 +572,7 @@ class TestHpoBehavior(unittest.TestCase):
             self.assertFalse(fail_sql.exists())
             self.assertFalse(fail_sql.with_suffix(".sql.tmp").exists())
 
-            # Missing pg_dump binary raises clear RuntimeError
+            # pg_dump バイナリ未導入時は分かりやすい RuntimeError を送出する
             def fake_pg_dump_missing(*_args: Any, **_kwargs: Any) -> subprocess.CompletedProcess[str]:
                 raise FileNotFoundError("pg_dump")
 

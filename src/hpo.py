@@ -40,7 +40,7 @@ _OOM_PATTERN = re.compile(
 
 
 class TrialExecutionError(RuntimeError):
-    """Raised when a trial subprocess fails or times out."""
+    """試行サブプロセスが失敗またはタイムアウトした際に送出される例外。"""
 
     def __init__(self, error_type: str, message: str, log_text: str = "") -> None:
         super().__init__(message)
@@ -50,14 +50,14 @@ class TrialExecutionError(RuntimeError):
 
 @dataclass(frozen=True)
 class TrialResult:
-    """Structured outputs collected from a completed trial."""
+    """完了した試行から収集した構造化出力。"""
 
     eval_report: dict[str, Any]
     train_meta: dict[str, Any]
 
 
 class TrialExecutor(Protocol):
-    """Protocol for running one isolated HPO trial."""
+    """隔離された 1 件の HPO 試行を実行するためのプロトコル。"""
 
     def run(
         self,
@@ -72,7 +72,7 @@ class TrialExecutor(Protocol):
 
 
 # ---------------------------------------------------------------------------
-# YAML & nested-config helpers
+# YAML・ネスト設定ヘルパー
 # ---------------------------------------------------------------------------
 
 
@@ -80,7 +80,7 @@ def load_yaml(path: str | Path) -> dict[str, Any]:
     with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f)
     if not isinstance(data, dict):
-        raise ValueError(f"Expected YAML mapping in {path}")
+        raise ValueError(f"YAML マッピング（辞書形式）が必要です: {path}")
     return data
 
 
@@ -97,7 +97,7 @@ def get_nested_value(cfg: dict[str, Any], dotted_key: str) -> Any:
     cur: Any = cfg
     for part in dotted_key.split("."):
         if not isinstance(cur, dict) or part not in cur:
-            raise KeyError(f"Missing key '{dotted_key}' in base config")
+            raise KeyError(f"base_config にキー '{dotted_key}' が存在しません")
         cur = cur[part]
     return cur
 
@@ -113,78 +113,84 @@ def set_nested_value(cfg: dict[str, Any], dotted_key: str, value: Any) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Validation, search space, and config composition
+# バリデーション・探索空間・設定合成
 # ---------------------------------------------------------------------------
 
 
 def validate_hpo_config(hpo_cfg: dict[str, Any], base_cfg: dict[str, Any]) -> None:
-    """Validate HPO config contract and prevent dev/eval data leakage."""
+    """HPO 設定の契約を検証し、dev/eval データ間のリークを防止する。"""
     study_name = hpo_cfg.get("study_name")
     if not isinstance(study_name, str) or not study_name.strip():
-        raise ValueError("hpo_config.study_name must be a non-empty string")
+        raise ValueError("hpo_config.study_name は空でない文字列で指定してください")
 
     dev_path_raw = hpo_cfg.get("dev_path")
     if not isinstance(dev_path_raw, str) or not dev_path_raw.strip():
-        raise ValueError("hpo_config.dev_path must be a non-empty string")
+        raise ValueError("hpo_config.dev_path は空でない文字列で指定してください")
 
     eval_path_raw = get_nested_value(base_cfg, "data.eval_path")
     if Path(dev_path_raw).resolve() == Path(str(eval_path_raw)).resolve():
         raise ValueError(
-            f"Data leakage detected: dev_path ({dev_path_raw}) resolves to the same file "
-            f"as base_config.data.eval_path ({eval_path_raw})"
+            f"データリークを検出しました: dev_path ({dev_path_raw}) が "
+            f"base_config.data.eval_path ({eval_path_raw}) と同一ファイルを指しています"
         )
 
     weights = hpo_cfg.get("objective", {}).get("weights")
     if not isinstance(weights, dict) or not weights:
-        raise ValueError("hpo_config.objective.weights must be a non-empty mapping")
+        raise ValueError("hpo_config.objective.weights は空でないマッピングで指定してください")
     total_weight = 0.0
     for metric, weight in weights.items():
         w = float(weight)
         if w < 0.0:
-            raise ValueError(f"Objective weight for '{metric}' must be >= 0, got {w}")
+            raise ValueError(
+                f"目的関数の重み '{metric}' は 0 以上で指定してください（指定値: {w}）"
+            )
         total_weight += w
     if total_weight <= 0.0:
-        raise ValueError("Sum of objective.weights must be > 0")
+        raise ValueError("objective.weights の合計は 0 より大きくしてください")
 
     search_space = hpo_cfg.get("search_space")
     if not isinstance(search_space, dict) or not search_space:
-        raise ValueError("hpo_config.search_space must be a non-empty mapping")
+        raise ValueError("hpo_config.search_space は空でないマッピングで指定してください")
 
     for name, spec in search_space.items():
         if not isinstance(spec, dict):
-            raise ValueError(f"search_space['{name}'] must be a mapping")
+            raise ValueError(f"search_space['{name}'] はマッピングで指定してください")
         ptype = spec.get("type")
         if ptype not in _SUPPORTED_PARAM_TYPES:
             raise ValueError(
-                f"Unsupported parameter type '{ptype}' for '{name}'. "
-                f"Expected one of {sorted(_SUPPORTED_PARAM_TYPES)}"
+                f"'{name}' のパラメータ型 '{ptype}' は未対応です。"
+                f"次のいずれかを指定してください: {sorted(_SUPPORTED_PARAM_TYPES)}"
             )
         if ptype in {"float", "int"}:
             if "low" not in spec or "high" not in spec:
-                raise ValueError(f"search_space['{name}'] requires 'low' and 'high'")
+                raise ValueError(f"search_space['{name}'] には 'low' と 'high' が必要です")
             low = float(spec["low"]) if ptype == "float" else int(spec["low"])
             high = float(spec["high"]) if ptype == "float" else int(spec["high"])
             if low >= high:
-                raise ValueError(f"search_space['{name}'] requires low < high, got {low} >= {high}")
+                raise ValueError(
+                    f"search_space['{name}'] は low < high である必要があります（{low} >= {high}）"
+                )
             if ptype == "float" and spec.get("log") and low <= 0.0:
-                raise ValueError(f"search_space['{name}'] with log=True requires low > 0")
+                raise ValueError(
+                    f"log=True の search_space['{name}'] は low > 0 である必要があります"
+                )
         elif ptype == "categorical":
             choices = spec.get("choices")
             if not isinstance(choices, list) or not choices:
-                raise ValueError(f"search_space['{name}'] requires a non-empty 'choices' list")
+                raise ValueError(f"search_space['{name}'] には空でない 'choices' リストが必要です")
 
     if int(hpo_cfg.get("n_trials", 1)) < 1:
-        raise ValueError("hpo_config.n_trials must be >= 1")
+        raise ValueError("hpo_config.n_trials は 1 以上で指定してください")
     if int(hpo_cfg.get("keep_top_k_adapters", 0)) < 0:
-        raise ValueError("hpo_config.keep_top_k_adapters must be >= 0")
+        raise ValueError("hpo_config.keep_top_k_adapters は 0 以上で指定してください")
     if int(hpo_cfg.get("trial_timeout_sec", 1)) <= 0:
-        raise ValueError("hpo_config.trial_timeout_sec must be > 0")
+        raise ValueError("hpo_config.trial_timeout_sec は 0 より大きい値で指定してください")
 
 
 def extract_baseline_params(
     base_cfg: dict[str, Any], search_space: dict[str, Any]
 ) -> dict[str, Any]:
-    """Extract and validate baseline parameter values from base_config for Trial 0."""
+    """Trial 0 用に base_config からベースラインパラメータ値を抽出・検証する。"""
     params: dict[str, Any] = {}
     for name, spec in search_space.items():
         raw_val = get_nested_value(base_cfg, name)
@@ -193,7 +199,9 @@ def extract_baseline_params(
             val = float(raw_val)
             low, high = float(spec["low"]), float(spec["high"])
             if not low <= val <= high:
-                raise ValueError(f"Baseline '{name}'={val} is outside [{low}, {high}]")
+                raise ValueError(
+                    f"ベースライン値 '{name}'={val} が範囲 [{low}, {high}] の外にあります"
+                )
             params[name] = val
         elif ptype == "int":
             val_int = int(raw_val)
@@ -201,19 +209,22 @@ def extract_baseline_params(
             step_int = int(spec.get("step", 1))
             if not low_int <= val_int <= high_int or (val_int - low_int) % step_int != 0:
                 raise ValueError(
-                    f"Baseline '{name}'={val_int} is invalid for [{low_int}, {high_int}] step={step_int}"
+                    f"ベースライン値 '{name}'={val_int} が範囲 [{low_int}, {high_int}] "
+                    f"(step={step_int}) に適合しません"
                 )
             params[name] = val_int
         elif ptype == "categorical":
             choices = spec["choices"]
             if raw_val not in choices:
-                raise ValueError(f"Baseline '{name}'={raw_val!r} is not in choices {choices}")
+                raise ValueError(
+                    f"ベースライン値 '{name}'={raw_val!r} が choices {choices} に含まれていません"
+                )
             params[name] = choices[choices.index(raw_val)]
     return params
 
 
 def suggest_params(trial: optuna.Trial, search_space: dict[str, Any]) -> dict[str, Any]:
-    """Sample only the parameters explicitly declared in search_space."""
+    """search_space に明示的に定義されたパラメータのみをサンプリングする。"""
     params: dict[str, Any] = {}
     for name, spec in search_space.items():
         ptype = spec["type"]
@@ -246,7 +257,7 @@ def build_trial_config(
     params: dict[str, Any],
     lora_alpha_multiplier: float | None = None,
 ) -> dict[str, Any]:
-    """Apply sampled parameters onto a deep copy of base_cfg with deterministic lora.alpha."""
+    """base_cfg のディープコピーへサンプリング結果を適用し、lora.alpha を決定論的に算出する。"""
     cfg = copy.deepcopy(base_cfg)
     for dotted_key, value in params.items():
         set_nested_value(cfg, dotted_key, value)
@@ -257,7 +268,7 @@ def build_trial_config(
 
 
 # ---------------------------------------------------------------------------
-# Scoring, error classification, and artifacts
+# スコア算出・エラー分類・Artifact 管理
 # ---------------------------------------------------------------------------
 
 
@@ -265,7 +276,7 @@ def compute_objective_score(eval_report: dict[str, Any], weights: dict[str, floa
     score = 0.0
     for metric, weight in weights.items():
         if metric not in eval_report:
-            raise KeyError(f"Metric '{metric}' missing from eval report")
+            raise KeyError(f"評価レポートに指標 '{metric}' が存在しません")
         score += float(weight) * float(eval_report[metric])
     return round(score, 6)
 
@@ -281,7 +292,7 @@ def classify_error(stage: str, stderr: str, *, timed_out: bool = False) -> str:
 def tail_text(text: str, max_chars: int = 16000) -> str:
     if len(text) <= max_chars:
         return text
-    return f"...(truncated)\n{text[-max_chars:]}"
+    return f"...(先頭を省略)\n{text[-max_chars:]}"
 
 
 def write_failures_jsonl(eval_report: dict[str, Any], path: Path) -> int:
@@ -298,7 +309,7 @@ def record_fixed_trial_attrs(
     dev_path: Path,
     trial_dir: Path,
 ) -> None:
-    """Record fixed non-searched configuration values for full trial auditability."""
+    """試行の完全な追跡可能性のため、探索対象外の固定設定値を記録する。"""
     trial.set_user_attr("backend", trial_cfg["backend"])
     trial.set_user_attr("model_name", trial_cfg["model"]["name"])
     trial.set_user_attr("load_in_4bit", bool(trial_cfg["model"]["load_in_4bit"]))
@@ -353,7 +364,7 @@ def upload_trial_artifacts(
 
 
 # ---------------------------------------------------------------------------
-# Storage (PostgreSQL / SQLite WAL) and top-K adapter pruning
+# ストレージ（PostgreSQL / SQLite WAL）・上位 K 件アダプタ整理
 # ---------------------------------------------------------------------------
 
 
@@ -408,7 +419,7 @@ def prune_trial_adapters(
     study_output_dir: Path,
     keep_top_k: int,
 ) -> None:
-    """Keep adapters only for the top-K completed trials; remove all other heavy dirs."""
+    """完了済み上位 K 件の試行のみアダプタを保持し、それ以外の重いディレクトリを削除する。"""
     complete_trials = [
         t for t in study.trials if t.state == TrialState.COMPLETE and t.value is not None
     ]
@@ -422,12 +433,12 @@ def prune_trial_adapters(
 
 
 # ---------------------------------------------------------------------------
-# Interchangeable trial executors
+# 差し替え可能な試行エグゼキュータ
 # ---------------------------------------------------------------------------
 
 
 class SubprocessTrialExecutor:
-    """Execute train and eval in isolated virtual environments via subprocess."""
+    """サブプロセス経由で隔離された仮想環境にて学習・評価を実行する。"""
 
     def __init__(
         self,
@@ -455,10 +466,23 @@ class SubprocessTrialExecutor:
                 check=False,
             )
         except subprocess.TimeoutExpired as exc:
-            stderr = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
-            stdout = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
-            log_text = tail_text(f"[{stage}] TIMEOUT after {timeout_sec:.1f}s\n--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}")
-            raise TrialExecutionError("TIMEOUT", f"{stage} timed out", log_text=log_text) from exc
+            stderr = (
+                exc.stderr.decode("utf-8", errors="replace")
+                if isinstance(exc.stderr, bytes)
+                else (exc.stderr or "")
+            )
+            stdout = (
+                exc.stdout.decode("utf-8", errors="replace")
+                if isinstance(exc.stdout, bytes)
+                else (exc.stdout or "")
+            )
+            log_text = tail_text(
+                f"[{stage}] {timeout_sec:.1f}秒でタイムアウトしました\n"
+                f"--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}"
+            )
+            raise TrialExecutionError(
+                "TIMEOUT", f"{stage} がタイムアウトしました", log_text=log_text
+            ) from exc
 
         if proc.returncode != 0:
             error_type = classify_error(stage, proc.stderr or "")
@@ -469,7 +493,7 @@ class SubprocessTrialExecutor:
             )
             raise TrialExecutionError(
                 error_type,
-                f"{stage} failed with exit code {proc.returncode} ({error_type})",
+                f"{stage} が終了コード {proc.returncode} で失敗しました ({error_type})",
                 log_text=log_text,
             )
 
@@ -499,7 +523,7 @@ class SubprocessTrialExecutor:
 
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            raise TrialExecutionError("TIMEOUT", "Trial timeout exhausted before evaluation")
+            raise TrialExecutionError("TIMEOUT", "評価開始前に試行のタイムアウト時間に達しました")
 
         report_path = trial_dir / "eval.json"
         eval_cmd = [
@@ -518,7 +542,7 @@ class SubprocessTrialExecutor:
         self._run_stage(stage="eval", cmd=eval_cmd, timeout_sec=remaining)
 
         if not report_path.exists():
-            raise TrialExecutionError("EVAL_ERROR", f"Missing eval report: {report_path}")
+            raise TrialExecutionError("EVAL_ERROR", f"評価レポートが見つかりません: {report_path}")
         train_meta_path = trial_dir / "train_meta.json"
         eval_report = json.loads(report_path.read_text(encoding="utf-8"))
         train_meta = (
@@ -530,7 +554,7 @@ class SubprocessTrialExecutor:
 
 
 class DryRunTrialExecutor:
-    """Deterministic GPU-free executor for validating the HPO pipeline end-to-end."""
+    """HPO パイプラインをエンドツーエンドで検証するための GPU 不要な決定論的エグゼキュータ。"""
 
     def run(
         self,
@@ -548,7 +572,7 @@ class DryRunTrialExecutor:
         grad_acc = int(trial_config["training"]["gradient_accumulation_steps"])
         max_steps = int(trial_config["training"]["max_steps"])
 
-        # Deterministic score proxy peaking around lr=2e-4, r=16, grad_acc=4, max_steps=40
+        # lr=2e-4, r=16, grad_acc=4, max_steps=40 付近で最大化する決定論的な擬似スコア
         lr_penalty = abs(lr - 2.0e-4) / 1.0e-3
         r_bonus = {8: 0.04, 16: 0.08, 32: 0.06}.get(r, 0.02)
         acc_bonus = {2: 0.02, 4: 0.05, 8: 0.03}.get(grad_acc, 0.01)
@@ -586,9 +610,11 @@ class DryRunTrialExecutor:
             failures.append(
                 {
                     "id": 0,
-                    "input": f"dry-run sample for trial {trial_number}",
+                    "input": f"ドライラン用サンプル (trial {trial_number})",
                     "expected": {"category": "billing", "priority": "medium"},
-                    "raw_output": '{"category": "billing", "priority": "high", "summary": "dry-run"}',
+                    "raw_output": (
+                        '{"category": "billing", "priority": "high", "summary": "ドライラン"}'
+                    ),
                     "score": {
                         "valid_json": True,
                         "has_keys": True,
@@ -621,7 +647,7 @@ class DryRunTrialExecutor:
 
 
 # ---------------------------------------------------------------------------
-# Subcommand handlers
+# サブコマンドハンドラ
 # ---------------------------------------------------------------------------
 
 
@@ -635,14 +661,14 @@ def run_hpo(
     dry_run: bool = False,
     executor: TrialExecutor | None = None,
 ) -> optuna.Study:
-    """Run or resume an Optuna HPO study."""
+    """Optuna の HPO Study を新規実行または再開する。"""
     hpo_cfg = load_yaml(hpo_config_path)
     base_cfg = load_yaml(hpo_cfg["base_config"])
     validate_hpo_config(hpo_cfg, base_cfg)
 
     dev_path = Path(hpo_cfg["dev_path"])
     if not dry_run and not dev_path.exists():
-        raise FileNotFoundError(f"Development dataset not found: {dev_path}")
+        raise FileNotFoundError(f"開発用データセットが見つかりません: {dev_path}")
 
     resolved_storage = resolve_storage_url(storage_url)
     resolved_artifact_dir = resolve_artifact_dir(str(artifact_dir) if artifact_dir else None)
@@ -734,7 +760,7 @@ def promote_trial(
     trial_number: int | None = None,
     storage_url: str | None = None,
 ) -> Path:
-    """Materialize the best (or specified) trial parameters into a standalone config YAML."""
+    """最良（または指定）試行のパラメータを通常の独立した設定 YAML へ書き出す。"""
     hpo_cfg = load_yaml(hpo_config_path)
     base_cfg = load_yaml(hpo_cfg["base_config"])
     study = optuna.load_study(
@@ -745,24 +771,25 @@ def promote_trial(
     if trial_number is None:
         complete_trials = [t for t in study.trials if t.state == TrialState.COMPLETE]
         if not complete_trials:
-            raise ValueError(f"No completed trials found in study '{study.study_name}'")
+            raise ValueError(f"Study '{study.study_name}' に完了済みの試行が存在しません")
         target = study.best_trial
     else:
         matches = [t for t in study.trials if t.number == trial_number]
         if not matches:
-            raise ValueError(f"Trial #{trial_number} not found in study '{study.study_name}'")
+            raise ValueError(f"Study '{study.study_name}' に試行 #{trial_number} が見つかりません")
         target = matches[0]
         if target.state != TrialState.COMPLETE:
             raise ValueError(
-                f"Trial #{trial_number} is in state {target.state.name}, expected COMPLETE"
+                f"試行 #{trial_number} の状態が {target.state.name} のため"
+                "昇格できません（COMPLETE が必要です）"
             )
 
     promoted_cfg = build_trial_config(
         base_cfg, target.params, hpo_cfg.get("lora_alpha_multiplier")
     )
     header = (
-        f"# Promoted from HPO study '{study.study_name}' "
-        f"trial #{target.number} (score={target.value})"
+        f"# HPO Study '{study.study_name}' の試行 #{target.number} から昇格 "
+        f"(score={target.value})"
     )
     return save_yaml(out_path, promoted_cfg, header_comment=header)
 
@@ -770,14 +797,14 @@ def promote_trial(
 def _export_sqlite_storage(url: URL, dst_path: Path) -> Path:
     if not url.database or url.database == ":memory:":
         safe_url = url.render_as_string(hide_password=True)
-        raise ValueError(f"SQLite export requires a file-backed database, got: {safe_url}")
+        raise ValueError(f"SQLite エクスポートにはファイルベースの DB が必要です: {safe_url}")
 
     src_path = Path(url.database).resolve()
     if not src_path.exists():
-        raise FileNotFoundError(f"Source SQLite database not found: {src_path}")
+        raise FileNotFoundError(f"エクスポート元の SQLite DB が見つかりません: {src_path}")
 
     if src_path == dst_path:
-        raise ValueError("Destination backup path must differ from source database path")
+        raise ValueError("バックアップ出力先は元の DB パスと異なるパスを指定してください")
 
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = dst_path.with_suffix(dst_path.suffix + ".tmp")
@@ -806,7 +833,7 @@ def _export_postgres_storage(
 ) -> Path:
     if not url.database:
         safe_url = url.render_as_string(hide_password=True)
-        raise ValueError(f"PostgreSQL storage URL requires a database name: {safe_url}")
+        raise ValueError(f"PostgreSQL ストレージ URL にデータベース名が必要です: {safe_url}")
 
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = dst_path.with_suffix(dst_path.suffix + ".tmp")
@@ -837,13 +864,13 @@ def _export_postgres_storage(
             )
         except FileNotFoundError as exc:
             raise RuntimeError(
-                f"'{pg_dump_bin}' not found. Ensure postgresql-client is installed "
-                "(rebuild the container if needed)."
+                f"'{pg_dump_bin}' が見つかりません。postgresql-client がインストールされているか"
+                "確認してください（必要に応じてコンテナを再ビルドしてください）。"
             ) from exc
 
         if proc.returncode != 0:
             details = (proc.stderr or proc.stdout or "").strip()
-            msg = f"pg_dump failed with exit code {proc.returncode}"
+            msg = f"pg_dump が終了コード {proc.returncode} で失敗しました"
             if details:
                 msg = f"{msg}: {details}"
             raise RuntimeError(msg)
@@ -863,7 +890,7 @@ def export_storage(
     pg_dump_bin: str = "pg_dump",
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> Path:
-    """Create a consistent backup of an Optuna PostgreSQL or SQLite storage database."""
+    """Optuna の PostgreSQL / SQLite ストレージ DB の整合性あるバックアップを作成する。"""
     resolved_url = resolve_storage_url(storage_url)
     url = make_url(resolved_url)
     dst_path = Path(out_path).resolve()
@@ -877,46 +904,55 @@ def export_storage(
 
     safe_url = url.render_as_string(hide_password=True)
     raise ValueError(
-        f"export only supports PostgreSQL or file-backed SQLite storage URLs, got: {safe_url}"
+        "export が対応しているのは PostgreSQL またはファイルベースの SQLite ストレージ URL "
+        f"のみです: {safe_url}"
     )
 
 
 # ---------------------------------------------------------------------------
-# CLI entrypoint
+# CLI エントリーポイント
 # ---------------------------------------------------------------------------
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Optuna HPO orchestrator for slm-poc-template")
+    parser = argparse.ArgumentParser(description="slm-poc-template 用 Optuna HPO オーケストレータ")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    run_p = subparsers.add_parser("run", help="Run or resume an HPO study")
-    run_p.add_argument("--hpo-config", required=True, help="Path to HPO YAML config")
-    run_p.add_argument("--n-trials", type=int, default=None, help="Override n_trials in YAML")
-    run_p.add_argument("--storage", default=None, help="Override Optuna storage URL")
-    run_p.add_argument("--artifact-dir", default=None, help="Override Optuna artifact directory")
+    run_p = subparsers.add_parser("run", help="HPO Study を実行または再開する")
+    run_p.add_argument("--hpo-config", required=True, help="HPO 設定 YAML のパス")
     run_p.add_argument(
-        "--output-root", default=DEFAULT_OUTPUT_ROOT, help="Base directory for trial outputs"
+        "--n-trials", type=int, default=None, help="YAML の n_trials を上書きする試行数"
+    )
+    run_p.add_argument("--storage", default=None, help="Optuna ストレージ URL を上書き")
+    run_p.add_argument(
+        "--artifact-dir", default=None, help="Optuna Artifact 保存先ディレクトリを上書き"
     )
     run_p.add_argument(
-        "--dry-run", action="store_true", help="Run deterministic GPU-free pipeline simulation"
+        "--output-root", default=DEFAULT_OUTPUT_ROOT, help="試行成果物の出力ルートディレクトリ"
+    )
+    run_p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="GPU 不要の決定論的シミュレーションでパイプラインを検証する",
     )
 
-    promote_p = subparsers.add_parser("promote", help="Promote a trial to a standard config YAML")
-    promote_p.add_argument("--hpo-config", required=True, help="Path to HPO YAML config")
-    promote_p.add_argument("--out", required=True, help="Output YAML path")
-    promote_p.add_argument(
-        "--trial-number", type=int, default=None, help="Trial number (defaults to best_trial)"
+    promote_p = subparsers.add_parser(
+        "promote", help="指定または最良の試行を通常の設定 YAML へ昇格する"
     )
-    promote_p.add_argument("--storage", default=None, help="Override Optuna storage URL")
+    promote_p.add_argument("--hpo-config", required=True, help="HPO 設定 YAML のパス")
+    promote_p.add_argument("--out", required=True, help="出力先 YAML のパス")
+    promote_p.add_argument(
+        "--trial-number", type=int, default=None, help="昇格対象の試行番号（省略時は最良試行）"
+    )
+    promote_p.add_argument("--storage", default=None, help="Optuna ストレージ URL を上書き")
 
     export_p = subparsers.add_parser(
-        "export", help="Export a backup of PostgreSQL or SQLite study DB"
+        "export", help="PostgreSQL または SQLite の Study DB バックアップを出力する"
     )
     export_p.add_argument(
-        "--out", required=True, help="Destination backup path (e.g. study_backup.sql)"
+        "--out", required=True, help="バックアップの出力先パス（例: study_backup.sql）"
     )
-    export_p.add_argument("--storage", default=None, help="Override Optuna storage URL")
+    export_p.add_argument("--storage", default=None, help="Optuna ストレージ URL を上書き")
 
     return parser
 
@@ -963,7 +999,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"exported_db": str(dst_path)}, ensure_ascii=False))
             return 0
     except Exception as exc:
-        print(f"[hpo] Error: {exc}", file=sys.stderr)
+        print(f"[hpo] エラー: {exc}", file=sys.stderr)
         return 1
 
     return 1

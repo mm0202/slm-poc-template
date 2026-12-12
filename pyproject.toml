@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "slm-poc-template"
 version = "0.1.0"
-description = "SLM PoC Template"
+description = "SLM（小規模言語モデル）の LoRA / QLoRA 検証用 PoC テンプレート"
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 license = "MIT"
@@ -41,8 +41,8 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = [
-    "E",   # pycodestyle errors
-    "W",   # pycodestyle warnings
+    "E",   # pycodestyle エラー
+    "W",   # pycodestyle 警告
     "F",   # pyflakes
     "I",   # isort
     "B",   # flake8-bugbear

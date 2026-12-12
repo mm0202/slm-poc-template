@@ -60,13 +60,17 @@ def score_output(raw_text: str, expected: dict) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True)
-    parser.add_argument("--adapter", default=None, help="PEFT adapter dir (omit for baseline)")
+    parser.add_argument(
+        "--adapter",
+        default=None,
+        help="PEFT アダプタのディレクトリ（省略時はベースライン評価）",
+    )
     parser.add_argument(
         "--eval-path",
         default=None,
-        help="Override evaluation JSONL path (defaults to data.eval_path in config)",
+        help="評価用 JSONL のパスを上書き（既定: 設定ファイルの data.eval_path）",
     )
-    parser.add_argument("--report", required=True, help="Output JSON report path")
+    parser.add_argument("--report", required=True, help="出力する JSON レポートのパス")
     args = parser.parse_args()
 
     with open(args.config, encoding="utf-8") as f:
@@ -79,7 +83,7 @@ def main() -> None:
         if line.strip()
     ]
     if not eval_rows:
-        raise ValueError(f"Evaluation file is empty: {eval_path}")
+        raise ValueError(f"評価データが空です: {eval_path}")
 
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
