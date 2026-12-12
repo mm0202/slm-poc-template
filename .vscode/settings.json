@@ -1,0 +1,85 @@
+{
+  // =====================================================
+  // Python 設定
+  // =====================================================
+  "[python]": {
+    "editor.defaultFormatter": "charliermarsh.ruff",
+    "editor.formatOnSave": true,
+    "editor.codeActionsOnSave": {
+      "source.fixAll.ruff": "explicit",
+      "source.organizeImports.ruff": "explicit"
+    }
+  },
+  // =====================================================
+  // 検索対象外
+  // =====================================================
+  "search.exclude": {
+    "docs/clones": true,
+    "archive": true,
+    ".bk": true,
+  },
+  // =====================================================
+  // Python テスト設定
+  // =====================================================
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
+  "python.testing.pytestEnabled": true,
+  "python.testing.unittestEnabled": false,
+  // =====================================================
+  // Markdown Copy Files
+  // =====================================================
+  "markdown.copyFiles.destination": {
+    "**/*.md": "${documentDirName}/images/${fileName}"
+  },
+  // =====================================================
+  // テーマ
+  // =====================================================
+  // "workbench.colorTheme": "Monokai",
+  // =====================================================
+  // カラー設定
+  // =====================================================
+  "workbench.colorCustomizations": {
+    // =====================================================
+    // アクティビティバー
+    // =====================================================
+    "activityBarTop.background": "#6e7234",
+    "activityBarTop.foreground": "#FFFFFF",
+    // =====================================================
+    // エディタ
+    // =====================================================
+    "editor.background": "#181410",
+    "editor.foreground": "#F8F8F2",
+    // 現在行
+    "editor.lineHighlightBackground": "#33342D",
+    // 行番号
+    "editorLineNumber.foreground": "#75715E",
+    "editorLineNumber.activeForeground": "#F8F8F2",
+    // 選択範囲
+    "editor.selectionBackground": "#583B2B99",
+    "editor.inactiveSelectionBackground": "#583B2B66",
+    // 単語選択・検索結果
+    "editor.wordHighlightBackground": "#A67C5233",
+    "editor.wordHighlightStrongBackground": "#A67C5266",
+    // カーソル
+    "editorCursor.foreground": "#F8F8F0",
+    // =====================================================
+    // サイドバー
+    // =====================================================
+    "sideBar.background": "#2e2920",
+    "sideBar.foreground": "#D8D8D2",
+    "sideBarTitle.foreground": "#F8F8F2",
+    // =====================================================
+    // エクスプローラー・ツリー
+    // =====================================================
+    // 選択中のファイル
+    "list.activeSelectionBackground": "#583B2B",
+    "list.activeSelectionForeground": "#FFFFFF",
+    // 非アクティブ時の選択
+    "list.inactiveSelectionBackground": "#45352B",
+    "list.inactiveSelectionForeground": "#E8E8E2",
+    // マウスオーバー
+    "list.hoverBackground": "#34352E",
+    "list.hoverForeground": "#FFFFFF",
+    // フォーカス中の選択枠
+    "list.focusOutline": "#A67C52",
+  }
+}

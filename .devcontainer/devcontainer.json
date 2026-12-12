@@ -1,17 +1,24 @@
 {
-  "name": "SLM PoC Template (Train)",
+  "name": "slm-poc-template",
   "dockerComposeFile": "docker-compose.yml",
   "service": "train",
   "runServices": [
-    "train"
+    "postgres",
+    "train",
+    "optuna-dashboard"
   ],
   "workspaceFolder": "/workspace",
   "shutdownAction": "stopCompose",
+  "remoteUser": "vscode",
   "customizations": {
     "vscode": {
       "settings": {
-        "python.defaultInterpreterPath": "/opt/venv/bin/python",
-        "python.terminal.activateEnvironment": true
+        "python.defaultInterpreterPath": "/workspace/.venv/bin/python",
+        "python.terminal.activateEnvironment": true,
+        "[python]": {
+          "editor.defaultFormatter": "charliermarsh.ruff",
+          "editor.formatOnSave": true
+        }
       },
       "extensions": [
         "ms-python.python",
@@ -22,7 +29,8 @@
         "streetsidesoftware.code-spell-checker",
         "DavidAnson.vscode-markdownlint",
         "shd101wyy.markdown-preview-enhanced",
-        "bierner.github-markdown-preview"
+        "bierner.github-markdown-preview",
+        "ms-vscode.makefile-tools"
       ]
     }
   },

@@ -1,18 +1,38 @@
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 import time
 from pathlib import Path
+from typing import Any
 
 import yaml
 
 from src.model_loader import load_model_and_tokenizer
 
 
+def resolve_warmup_kwargs(train_cfg: dict[str, Any], sft_config_cls: type) -> dict[str, Any]:
+    """Resolve warmup arguments across transformers/trl versions (warmup_ratio vs float warmup_steps)."""
+    if train_cfg.get("warmup_ratio") is not None:
+        ratio = float(train_cfg["warmup_ratio"])
+        if not 0.0 <= ratio < 1.0:
+            raise ValueError(f"training.warmup_ratio must be in [0.0, 1.0), got {ratio}")
+        params = inspect.signature(sft_config_cls.__init__).parameters
+        if "warmup_ratio" in params:
+            return {"warmup_steps": 0, "warmup_ratio": ratio}
+        return {"warmup_steps": ratio}
+    return {"warmup_steps": train_cfg["warmup_steps"]}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True, help="Path to YAML config")
+    parser.add_argument(
+        "--output-dir",
+        default=None,
+        help="Override output directory (defaults to <training.output_dir>/<backend>)",
+    )
     args = parser.parse_args()
 
     with open(args.config, encoding="utf-8") as f:
@@ -40,7 +60,11 @@ def main() -> None:
     dataset = dataset.map(format_chat, remove_columns=dataset.column_names)
 
     train_cfg = cfg["training"]
-    out_dir = Path(train_cfg["output_dir"]) / cfg["backend"]
+    out_dir = (
+        Path(args.output_dir)
+        if args.output_dir
+        else Path(train_cfg["output_dir"]) / cfg["backend"]
+    )
     adapter_dir = out_dir / "adapter"
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -53,7 +77,7 @@ def main() -> None:
         gradient_accumulation_steps=train_cfg["gradient_accumulation_steps"],
         learning_rate=float(train_cfg["learning_rate"]),
         max_steps=train_cfg["max_steps"],
-        warmup_steps=train_cfg["warmup_steps"],
+        **resolve_warmup_kwargs(train_cfg, SFTConfig),
         logging_steps=train_cfg["logging_steps"],
         seed=train_cfg["seed"],
         bf16=use_bf16,

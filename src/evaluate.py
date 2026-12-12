@@ -61,17 +61,25 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True)
     parser.add_argument("--adapter", default=None, help="PEFT adapter dir (omit for baseline)")
+    parser.add_argument(
+        "--eval-path",
+        default=None,
+        help="Override evaluation JSONL path (defaults to data.eval_path in config)",
+    )
     parser.add_argument("--report", required=True, help="Output JSON report path")
     args = parser.parse_args()
 
     with open(args.config, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
+    eval_path = Path(args.eval_path) if args.eval_path else Path(cfg["data"]["eval_path"])
     eval_rows = [
         json.loads(line)
-        for line in Path(cfg["data"]["eval_path"]).read_text(encoding="utf-8").splitlines()
+        for line in eval_path.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
+    if not eval_rows:
+        raise ValueError(f"Evaluation file is empty: {eval_path}")
 
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
@@ -129,6 +137,7 @@ def main() -> None:
     summary = {
         "model": cfg["model"]["name"],
         "adapter": args.adapter or "baseline(none)",
+        "eval_path": str(eval_path),
         "samples": n,
         "valid_json_rate": round(sum(r["valid_json"] for r in results) / n, 3),
         "schema_ok_rate": round(sum(r["has_keys"] for r in results) / n, 3),
