@@ -225,3 +225,4 @@ __marimo__/
 # My Custom
 unsloth_compiled_cache/
 outputs/
+.ignore/
