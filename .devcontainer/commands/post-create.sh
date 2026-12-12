@@ -12,3 +12,9 @@ else
     sudo mkdir -p /opt/optuna/artifacts
     sudo chmod -R a+rwX /opt/optuna
 fi
+
+if [ -f pyproject.toml ]; then
+    uv sync --extra dev --extra eval
+else
+    echo "DevContainer ready. Hand DESIGN.md to the coding agent."
+fi
