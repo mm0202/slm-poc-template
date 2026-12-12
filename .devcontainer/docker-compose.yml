@@ -5,12 +5,14 @@ services:
       dockerfile: docker/train.Dockerfile
     volumes:
       - ..:/workspace:cached
-      - hf_cache:/root/.cache/huggingface
+      - ${HF_CACHE_DIR:-hf_cache}:/opt/hf_cache
       - optuna_data:/opt/optuna
     working_dir: /workspace
     shm_size: "16gb"
+    env_file:
+      - .env
     environment:
-      - HF_HOME=/root/.cache/huggingface
+      - HF_HOME=/opt/hf_cache
       - TOKENIZERS_PARALLELISM=false
     command: sleep infinity
     deploy:
@@ -28,12 +30,14 @@ services:
     profiles: ["eval"]
     volumes:
       - ..:/workspace:cached
-      - hf_cache:/root/.cache/huggingface
+      - ${HF_CACHE_DIR:-hf_cache}:/opt/hf_cache
       - optuna_data:/opt/optuna
     working_dir: /workspace
     shm_size: "8gb"
+    env_file:
+      - .env
     environment:
-      - HF_HOME=/root/.cache/huggingface
+      - HF_HOME=/opt/hf_cache
       - TOKENIZERS_PARALLELISM=false
     deploy:
       resources:

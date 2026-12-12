@@ -171,7 +171,7 @@ docker compose -f .devcontainer/docker-compose.yml --profile eval run --rm eval 
 ## 注意事項
 
 - **ベースモデルのライセンス**: 本リポジトリのサンプル設定で指定している `Qwen/Qwen2.5-3B-Instruct` は Qwen Research License（研究・非商用向け）です。商用 PoC で利用する場合は、用途に適したライセンスのモデルへ変更してください。
-- **キャッシュと出力**: Hugging Face のモデルキャッシュは Docker ボリューム `hf_cache` に保存されます。学習成果物・評価レポートは `outputs/` に出力され、`.gitignore` 対象です。
+- **キャッシュと出力**: Hugging Face のモデルキャッシュは既定で Docker ボリューム `hf_cache`（コンテナ内 `/opt/hf_cache`）に保存されます。ホスト側のローカルパスを使う場合は `.devcontainer/.env.example` を `.devcontainer/.env` にコピーして `HF_CACHE_DIR` を設定してください（`.env` は `.gitignore` 対象）。学習成果物・評価レポートは `outputs/` に出力され、`.gitignore` 対象です。
 
 ## License
 
