@@ -30,28 +30,22 @@ def load_model_and_tokenizer(cfg: dict[str, Any]) -> tuple[Any, Any]:
         )
 
     elif backend == "hf":
-        import torch
         from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
-        from transformers import (
-            AutoModelForCausalLM,
-            AutoTokenizer,
-            BitsAndBytesConfig,
-        )
+        from transformers import AutoModelForCausalLM, AutoTokenizer
 
-        quant_config = None
-        if model_cfg["load_in_4bit"]:
-            quant_config = BitsAndBytesConfig(
-                load_in_4bit=True,
-                bnb_4bit_quant_type="nf4",
-                bnb_4bit_use_double_quant=True,
-                bnb_4bit_compute_dtype=torch.bfloat16,
-            )
+        from src.hf_utils import build_4bit_quant_config, resolve_compute_dtype
+
+        compute_dtype = resolve_compute_dtype()
+        quant_config = build_4bit_quant_config(
+            bool(model_cfg["load_in_4bit"]),
+            compute_dtype=compute_dtype,
+        )
 
         tokenizer = AutoTokenizer.from_pretrained(model_cfg["name"])
         model = AutoModelForCausalLM.from_pretrained(
             model_cfg["name"],
             quantization_config=quant_config,
-            torch_dtype=torch.bfloat16,
+            dtype=compute_dtype,
             device_map="auto",
         )
         if model_cfg["load_in_4bit"]:

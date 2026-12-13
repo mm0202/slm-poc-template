@@ -3,19 +3,19 @@ from __future__ import annotations
 import ast
 import importlib.util
 import json
-from pathlib import Path
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import optuna
+import yaml
 from optuna.artifacts import get_all_artifact_meta
 from optuna.trial import TrialState
-import yaml
 
 from src.hpo import (
     DEFAULT_STORAGE_URL,
@@ -28,6 +28,7 @@ from src.hpo import (
     load_yaml,
     promote_trial,
     run_hpo,
+    validate_hpo_config,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -37,7 +38,9 @@ class TestHpoStructureAndContracts(unittest.TestCase):
     """構造・依存境界の検証（S-1, S-2, S-4, データ契約）。"""
 
     def test_s1_dependency_isolation(self) -> None:
-        hpo_reqs = (REPO_ROOT / "docker/requirements-hpo.in").read_text(encoding="utf-8").splitlines()
+        hpo_reqs = (
+            (REPO_ROOT / "docker/requirements-hpo.in").read_text(encoding="utf-8").splitlines()
+        )
         hpo_pkgs = {
             line.strip().split(">=")[0].split("==")[0].lower()
             for line in hpo_reqs
@@ -59,8 +62,8 @@ class TestHpoStructureAndContracts(unittest.TestCase):
             )
 
     def test_s2_ast_import_boundary(self) -> None:
-        source = (REPO_ROOT / "src/hpo.py").read_text(encoding="utf-8")
-        tree = ast.parse(source, filename="src/hpo.py")
+        py_files = sorted((REPO_ROOT / "src/hpo").rglob("*.py"))
+        self.assertGreater(len(py_files), 0, "src/hpo 配下に Python ファイルが見つかりません")
         forbidden_roots = {
             "torch",
             "unsloth",
@@ -70,22 +73,27 @@ class TestHpoStructureAndContracts(unittest.TestCase):
             "src.train",
             "src.evaluate",
             "src.model_loader",
+            "src.hf_utils",
         }
-        imported: set[str] = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    imported.add(alias.name)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported.add(node.module)
+        violations: list[str] = []
+        for py_file in py_files:
+            rel_path = py_file.relative_to(REPO_ROOT)
+            source = py_file.read_text(encoding="utf-8")
+            tree = ast.parse(source, filename=str(rel_path))
+            imported: set[str] = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        imported.add(alias.name)
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    imported.add(node.module)
 
-        violations = [
-            mod
-            for mod in sorted(imported)
-            if any(mod == bad or mod.startswith(f"{bad}.") for bad in forbidden_roots)
-        ]
+            for mod in sorted(imported):
+                if any(mod == bad or mod.startswith(f"{bad}.") for bad in forbidden_roots):
+                    violations.append(f"{rel_path}: {mod}")
+
         self.assertEqual(
-            violations, [], f"src/hpo.py に禁止された直接インポートがあります: {violations}"
+            violations, [], f"src/hpo に禁止された直接インポートがあります: {violations}"
         )
 
     def test_s4_compose_isolation_and_port_boundary(self) -> None:
@@ -341,7 +349,10 @@ class TestHpoBehavior(unittest.TestCase):
 
     def test_b3_oom_and_subprocess_failure_resilience(self) -> None:
         # 1. 4 区分すべてのエラー分類を単体検証
-        self.assertEqual(classify_error("train", "torch.OutOfMemoryError: CUDA out of memory"), "OOM")
+        self.assertEqual(
+            classify_error("train", "torch.OutOfMemoryError: CUDA out of memory"),
+            "OOM",
+        )
         self.assertEqual(classify_error("eval", "RuntimeError: CUBLAS_STATUS_ALLOC_FAILED"), "OOM")
         self.assertEqual(classify_error("train", "", timed_out=True), "TIMEOUT")
         self.assertEqual(classify_error("train", "ValueError: bad dataset"), "TRAIN_ERROR")
@@ -425,7 +436,9 @@ class TestHpoBehavior(unittest.TestCase):
                 m.filename for m in get_all_artifact_meta(study.trials[1], storage=study._storage)
             }
             self.assertIn("error.log", t1_artifacts)
-            self.assertFalse((tmp / "outputs/inquiry_json_extraction_v1/trial_0001/adapter").exists())
+            self.assertFalse(
+                (tmp / "outputs/inquiry_json_extraction_v1/trial_0001/adapter").exists()
+            )
 
     def test_b4_promote_and_export(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -509,7 +522,7 @@ class TestHpoBehavior(unittest.TestCase):
     def test_b5_postgres_storage_and_export(self) -> None:
         self.assertTrue(DEFAULT_STORAGE_URL.startswith("postgresql+psycopg2://"))
 
-        with patch("src.hpo.optuna.storages.RDBStorage") as mock_rdb:
+        with patch("src.hpo.storage.optuna.storages.RDBStorage") as mock_rdb:
             create_storage(DEFAULT_STORAGE_URL)
             mock_rdb.assert_called_once_with(
                 url=DEFAULT_STORAGE_URL,
@@ -573,12 +586,124 @@ class TestHpoBehavior(unittest.TestCase):
             self.assertFalse(fail_sql.with_suffix(".sql.tmp").exists())
 
             # pg_dump バイナリ未導入時は分かりやすい RuntimeError を送出する
-            def fake_pg_dump_missing(*_args: Any, **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+            def fake_pg_dump_missing(
+                *_args: Any, **_kwargs: Any
+            ) -> subprocess.CompletedProcess[str]:
                 raise FileNotFoundError("pg_dump")
 
             with self.assertRaises(RuntimeError) as missing_ctx:
                 export_storage(fail_sql, storage_url=pg_url, runner=fake_pg_dump_missing)
             self.assertIn("postgresql-client", str(missing_ctx.exception))
+
+    def test_b6_contract_validation_and_stage_logs(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            train_abs = str((REPO_ROOT / "data/train.jsonl").resolve())
+            hpo_cfg_path, base_cfg_path = self._write_temp_configs(tmp, dev_path=train_abs)
+            db_path = tmp / "train_leak.db"
+
+            # dev_path == train_path のリーク検出
+            with self.assertRaises(ValueError) as ctx:
+                run_hpo(
+                    hpo_cfg_path,
+                    n_trials=2,
+                    storage_url=f"sqlite:///{db_path}",
+                    artifact_dir=tmp / "artifacts",
+                    output_root=tmp / "outputs",
+                    dry_run=True,
+                )
+            self.assertIn("データリーク", str(ctx.exception))
+            self.assertFalse(db_path.exists())
+
+            # 各種不正探索空間・ハイパーパラメータの検証
+            base_cfg = load_yaml(base_cfg_path)
+            valid_hpo_cfg_path, _ = self._write_temp_configs(tmp)
+            valid_hpo = load_yaml(valid_hpo_cfg_path)
+
+            bad_int_step = json.loads(json.dumps(valid_hpo))
+            bad_int_step["search_space"]["training.max_steps"]["step"] = 0
+            with self.assertRaises(ValueError):
+                validate_hpo_config(bad_int_step, base_cfg)
+
+            bad_float_log_step = json.loads(json.dumps(valid_hpo))
+            bad_float_log_step["search_space"]["training.learning_rate"]["step"] = 1e-4
+            with self.assertRaises(ValueError):
+                validate_hpo_config(bad_float_log_step, base_cfg)
+
+            bad_multiplier = json.loads(json.dumps(valid_hpo))
+            bad_multiplier["lora_alpha_multiplier"] = 0.0
+            with self.assertRaises(ValueError):
+                validate_hpo_config(bad_multiplier, base_cfg)
+
+            with self.assertRaises(ValueError):
+                run_hpo(
+                    valid_hpo_cfg_path,
+                    n_trials=0,
+                    storage_url=f"sqlite:///{tmp / 'n0.db'}",
+                    artifact_dir=tmp / "artifacts",
+                    output_root=tmp / "outputs",
+                    dry_run=True,
+                )
+
+            # stdout 側に出た OOM メッセージも OOM として検知されること
+            def fake_stdout_oom(*_args: Any, **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+                return subprocess.CompletedProcess(
+                    args=["python"], returncode=1, stdout="CUDA out of memory", stderr=""
+                )
+
+            trial_dir = tmp / "trial_oom"
+            trial_dir.mkdir(parents=True, exist_ok=True)
+            with self.assertRaises(TrialExecutionError) as oom_ctx:
+                SubprocessTrialExecutor(runner=fake_stdout_oom).run(
+                    trial_number=0,
+                    trial_config={},
+                    trial_config_path=tmp / "cfg.yaml",
+                    trial_dir=trial_dir,
+                    eval_path=tmp / "dev.jsonl",
+                    timeout_sec=10,
+                )
+            self.assertEqual(oom_ctx.exception.error_type, "OOM")
+            self.assertTrue((trial_dir / "train.log").exists())
+
+            # 成功時は train.log / eval.log がローカルに保存されること
+            def fake_ok_runner(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+                if "src.evaluate" in cmd:
+                    report_idx = cmd.index("--report") + 1
+                    Path(cmd[report_idx]).write_text(
+                        json.dumps(
+                            {
+                                "valid_json_rate": 1.0,
+                                "schema_ok_rate": 1.0,
+                                "category_acc": 1.0,
+                                "priority_acc": 1.0,
+                                "exact_match_rate": 1.0,
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+                    return subprocess.CompletedProcess(
+                        args=cmd, returncode=0, stdout="eval done\n", stderr=""
+                    )
+                (tmp / "trial_ok/train_meta.json").write_text(
+                    json.dumps({"train_loss": 0.2}), encoding="utf-8"
+                )
+                return subprocess.CompletedProcess(
+                    args=cmd, returncode=0, stdout="train done\n", stderr=""
+                )
+
+            ok_dir = tmp / "trial_ok"
+            ok_dir.mkdir(parents=True, exist_ok=True)
+            result = SubprocessTrialExecutor(runner=fake_ok_runner).run(
+                trial_number=0,
+                trial_config={},
+                trial_config_path=tmp / "cfg.yaml",
+                trial_dir=ok_dir,
+                eval_path=tmp / "dev.jsonl",
+                timeout_sec=10,
+            )
+            self.assertEqual(result.eval_report["exact_match_rate"], 1.0)
+            self.assertIn("train done", (ok_dir / "train.log").read_text(encoding="utf-8"))
+            self.assertIn("eval done", (ok_dir / "eval.log").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
