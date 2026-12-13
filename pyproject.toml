@@ -17,20 +17,19 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0.0",
-    "pytest-asyncio>=0.23.0",
     "ruff>=0.4.0",
     "mypy>=1.10.0",
     "optuna>=4.0",
     "psycopg2-binary>=2.9",
     "pyyaml",
+    "types-PyYAML",
 ]
-# DevContainer の postCreateCommand (`uv sync --extra dev --extra eval`) でインストールされる評価用依存
+# DevContainer の postCreateCommand (`uv sync --extra dev --extra eval`) で導入される開発・ノートブック用補助依存（後方互換のため extra 名は eval を維持）
 eval = [
     # Jupyter カーネル
     "ipykernel>=6.29",
 ]
 
-# src ディレクトリ直下に clean / eggs / sandbox 等が並ぶ構造に対応
 [tool.hatch.build.targets.wheel]
 packages = ["src"]
 
@@ -57,8 +56,19 @@ strict = true
 warn_unused_configs = true
 disallow_untyped_defs = true
 
+[[tool.mypy.overrides]]
+module = [
+    "torch",
+    "transformers",
+    "peft",
+    "trl",
+    "datasets",
+    "unsloth",
+    "yaml",
+]
+ignore_missing_imports = true
+
 # --- テスト (Pytest) ---
 [tool.pytest.ini_options]
-asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = ["."]

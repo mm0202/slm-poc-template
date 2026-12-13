@@ -40,5 +40,5 @@ if [ -f pyproject.toml ]; then
     fi
     uv sync --extra dev --extra eval
 else
-    echo "DevContainer の準備が完了しました。DESIGN.md をコーディングエージェントに渡してください。"
+    echo "DevContainer の準備が完了しました。README.md の手順に従い、make check で環境を確認してください。"
 fi

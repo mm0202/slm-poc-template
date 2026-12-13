@@ -10,7 +10,8 @@ services:
     working_dir: /workspace
     shm_size: "16gb"
     env_file:
-      - .env
+      - path: .env
+        required: false
     depends_on:
       postgres:
         condition: service_healthy
@@ -35,11 +36,11 @@ services:
     volumes:
       - ..:/workspace:cached
       - ${HF_CACHE_DIR:-hf_cache}:/opt/hf_cache
-      - optuna_data:/opt/optuna
     working_dir: /workspace
     shm_size: "8gb"
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       - HF_HOME=/opt/hf_cache
       - TOKENIZERS_PARALLELISM=false
