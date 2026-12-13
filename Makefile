@@ -1,16 +1,17 @@
 CONFIG     ?= configs/sample_json_extraction.yaml
-BACKEND    ?= unsloth
+BACKEND    ?=
 HPO_CONFIG ?= configs/hpo_sample.yaml
 TRAIN_PY   := /opt/venv-train/bin/python
 EVAL_PY    := /opt/venv-eval/bin/python
 HPO_PY     := /opt/venv-hpo/bin/python
+DEV_PY     ?= .venv/bin/python
 
-.PHONY: check baseline train eval all lock hpo hpo-promote hpo-export
+.PHONY: check baseline train eval all lock hpo hpo-promote hpo-export lint typecheck test qa
 
-# 環境・GPU チェック（eval venv に unsloth/optuna、hpo venv に ML ライブラリが未混入であることも確認）
+# 環境・GPU チェック（train venv に optuna、eval venv に unsloth/optuna、hpo venv に ML ライブラリが未混入であることも確認）
 check:
 	nvidia-smi
-	$(TRAIN_PY) -c "import torch, unsloth; print('[train] OK | cuda:', torch.cuda.is_available())"
+	$(TRAIN_PY) -c "import importlib.util, torch, unsloth; assert importlib.util.find_spec('optuna') is None, 'train venv に optuna が混入しています'; print('[train] OK (optuna-free) | cuda:', torch.cuda.is_available())"
 	$(EVAL_PY) -c "import importlib.util, torch; assert importlib.util.find_spec('unsloth') is None, 'eval venv に unsloth が混入しています'; assert importlib.util.find_spec('optuna') is None, 'eval venv に optuna が混入しています'; print('[eval] OK (unsloth-free, optuna-free) | cuda:', torch.cuda.is_available())"
 	$(HPO_PY) -c "import importlib.util, optuna, psycopg2, yaml; assert importlib.util.find_spec('torch') is None, 'hpo venv に torch が混入しています'; assert importlib.util.find_spec('unsloth') is None, 'hpo venv に unsloth が混入しています'; print('[hpo] OK (ml-free) | optuna:', optuna.__version__, '| psycopg2:', psycopg2.__version__)"
 
@@ -23,14 +24,15 @@ baseline:
 # LoRA / QLoRA 学習
 train:
 	$(TRAIN_PY) -m src.train \
-		--config $(CONFIG)
+		--config $(CONFIG) \
+		$(if $(BACKEND),--backend $(BACKEND),)
 
-# 学習後評価（unsloth-free venv）。BACKEND=unsloth|hf
+# 学習後評価（unsloth-free venv）。BACKEND=unsloth|hf（省略時は CONFIG の backend）
 eval:
 	$(EVAL_PY) -m src.evaluate \
 		--config $(CONFIG) \
-		--adapter outputs/inquiry_json_extraction/$(BACKEND)/adapter \
-		--report outputs/eval_$(BACKEND).json
+		--use-trained-adapter \
+		$(if $(BACKEND),--backend $(BACKEND),)
 
 # PoC パイプライン一括実行
 all: baseline train eval
@@ -58,3 +60,15 @@ hpo-promote:
 hpo-export:
 	$(HPO_PY) -m src.hpo export \
 		--out $(or $(OUT),outputs/optuna/study_backup.sql)
+
+# コード品質検査・テスト（.venv）
+lint:
+	$(DEV_PY) -m ruff check src tests
+
+typecheck:
+	$(DEV_PY) -m mypy src tests
+
+test:
+	$(DEV_PY) -m pytest
+
+qa: lint typecheck test
