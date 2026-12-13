@@ -67,8 +67,12 @@ make all
 | `make hpo-promote` | 最良（または指定）試行の設定を通常 YAML へ昇格 |
 | `make hpo-export` | Optuna Study DB のバックアップ出力（PostgreSQL ダンプ / SQLite 対応） |
 | `make lock` | `docker/*.lock` の書き出し |
+| `make lint` | Ruff による静的チェック（`.venv`） |
+| `make typecheck` | Mypy（strict）による型チェック（`.venv`） |
+| `make test` | Pytest による GPU 不要ユニットテスト実行（`.venv`） |
+| `make qa` | `lint` → `typecheck` → `test` の一括実行 |
 
-* 設定ファイルやバックエンドは引数で指定できます。
+* 設定ファイルやバックエンドは引数で指定できます（`BACKEND` を指定すると `train` と `eval` の双方に反映され、省略時は設定 YAML の `backend` と `training.output_dir` から自動でパスが解決されます）。
   ```bash
   make all CONFIG=configs/sample_json_extraction.yaml BACKEND=hf
   ```
@@ -84,10 +88,13 @@ make all
 ├── data/                 # サンプル学習・開発(HPO)・評価データ（JSONL）
 ├── docker/               # train / eval / hpo 用 Dockerfile と依存定義
 ├── src/
+│   ├── config_io.py      # YAML 読込・書出・バックエンド／パス解決
+│   ├── hf_utils.py       # 量子化設定・精度 dtype・VRAM 計測（Unsloth 非依存）
+│   ├── scoring.py        # 評価 JSONL 読込・厳格 JSON 採点・レポート集計
 │   ├── model_loader.py   # unsloth / hf バックエンド切替ローダー
 │   ├── train.py          # SFT 学習・アダプタ保存
 │   ├── evaluate.py       # 推論評価・JSON レポート出力
-│   └── hpo.py            # Optuna HPO オーケストレータ（run / promote / export）
+│   └── hpo/              # Optuna HPO オーケストレータ（run / promote / export）
 ├── tests/                # ユニットテスト（GPU 不要の構造・振る舞い検証）
 └── Makefile              # 実行コマンド集約
 ```
@@ -155,10 +162,11 @@ make hpo-export OUT=outputs/optuna/study_backup.sql
    - `configs/sample_json_extraction.yaml` を複製し、`backend`・`model.name`・`data`・`training` を変更します。
    - `backend: "unsloth"` 使用時に `export_merged_16bit: true` とすると、16bit マージモデル（`merged_16bit/`）も出力されます。
 3. **評価ロジックを合わせる**
-   - 出力スキーマや採点基準を変更する場合は `src/evaluate.py` の `REQUIRED_KEYS` および `score_output()` を編集します。
-   - `training.output_dir` を変更した場合は、`Makefile` 内 `eval` ターゲットの `--adapter` パスも合わせて変更してください。
+   - 出力スキーマや採点基準を変更する場合は `src/scoring.py` の `REQUIRED_KEYS` および `score_output()` を編集します。
+   - 推論時の生成トークン上限を変更したい場合は、設定 YAML の `evaluation.max_new_tokens`（既定 `128`）または `src.evaluate` の `--max-new-tokens` を指定します。
+   - `make eval` は設定 YAML の `training.output_dir` と実効 `backend` からアダプタパスとレポート名を自動解決します。
 
-## 評価専用コンテナ（オプション）
+## 評価専用コンテナとロックファイルからの再現ビルド（オプション）
 
 評価のみを切り出して実行する場合は、`eval` プロファイル（`docker/eval.Dockerfile`）を利用できます。
 
@@ -166,14 +174,21 @@ make hpo-export OUT=outputs/optuna/study_backup.sql
 docker compose -f .devcontainer/docker-compose.yml --profile eval run --rm eval \
   python -m src.evaluate \
   --config configs/sample_json_extraction.yaml \
-  --adapter outputs/inquiry_json_extraction/unsloth/adapter \
-  --report outputs/eval_unsloth.json
+  --use-trained-adapter
+```
+
+`make lock` で書き出したロックファイル（`docker/requirements-train.lock` / `docker/requirements-eval.lock`）を使って納品・再現用イメージをビルドする場合は、`--build-arg` で要件ファイルパスを切り替えます（既定は各 `.in` ファイル）。
+
+```bash
+docker build -f docker/eval.Dockerfile \
+  --build-arg EVAL_REQ_FILE=docker/requirements-eval.lock \
+  -t slm-poc-eval:locked .
 ```
 
 ## 注意事項
 
 - **ベースモデルのライセンス**: 本リポジトリのサンプル設定で指定している `Qwen/Qwen2.5-3B-Instruct` は Qwen Research License（研究・非商用向け）です。商用 PoC で利用する場合は、用途に適したライセンスのモデルへ変更してください。
-- **キャッシュと出力**: Hugging Face のモデルキャッシュは既定で Docker ボリューム `hf_cache`（コンテナ内 `/opt/hf_cache`）に保存されます。ホスト側のローカルパスを使う場合は `.devcontainer/.env.example` を `.devcontainer/.env` にコピーして `HF_CACHE_DIR` を設定してください（`.env` は `.gitignore` 対象）。学習成果物・評価レポートは `outputs/` に出力され、`.gitignore` 対象です。
+- **キャッシュと出力**: Hugging Face のモデルキャッシュは既定で Docker ボリューム `hf_cache`（コンテナ内 `/opt/hf_cache`）に保存されます。`.devcontainer/.env` は任意ファイルであり、未作成でも既定値で起動できます。ホスト側のローカルパスを使う場合のみ `.devcontainer/.env.example` を `.devcontainer/.env` にコピーして `HF_CACHE_DIR` を設定してください（`.env` は `.gitignore` 対象）。学習成果物・評価レポートは `outputs/` に出力され、`.gitignore` 対象です。
 
 ## License
 
