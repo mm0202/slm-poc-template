@@ -1,6 +1,6 @@
 figs for understanding
 
-# SLM（小規模言語モデル）PoCテンプレート全体像 @2026/12/10 07:23 #checked
+# SLM（小規模言語モデル）PoCテンプレート全体像 @2026/12/10 07:23 #reviewed
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 1000, "useMaxWidth": true}, 'theme': 'base', 'themeVariables': {'fontSize': '18px', 'fontFamily': 'sans-serif', 'primaryTextColor': '#111827', 'lineColor': '#475569'}}}%%
@@ -76,7 +76,7 @@ flowchart TD
     class LOCK delivery
 ```
 
-# SLM(小規模言語モデル) LoRA/QLoRA PoC の環境分離・バックエンド切替・内部処理フロー @2026/12/10 13:44 #checked
+# SLM(小規模言語モデル) LoRA/QLoRA PoC の環境分離・バックエンド切替・内部処理フロー @2026/12/10 13:44 #reviewed
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 1000, "useMaxWidth": true}, 'theme': 'base', 'themeVariables': { 'fontSize': '45px', 'fontFamily': 'sans-serif' }}}%%
@@ -165,4 +165,94 @@ flowchart TD
     class TrainVenv,ImportOrder,BackendBranch,UnslothPath,HfPath,PadFix,SFTTrain,SaveArtifacts trainNode
     class PeftAdapter bridgeNode
     class EvalVenv,EvalMode,BaseLoad,AdapterLoad,GenInfer,Scoring,EvalReport evalNode
+```
+
+# slm-poc-template：仮想環境分離とリーク防止を備えた Optuna HPO・評価パイプライン全体像 @2026/12/13 17:02 #reviewed
+
+`slm-poc-template`（SLM：小規模言語モデルの LoRA / QLoRA ファインチューニング検証用テンプレート）における、Optuna と `optuna-dashboard` を統合したハイパーパラメータ最適化（HPO）および最終評価パイプラインの全体アーキテクチャを示す図です。
+
+本構成は、学習・評価・HPO の各責務を **3つの独立した Python 仮想環境（venv）とサブプロセス実行で厳格に分離** し、学習・評価パイプラインへの Optuna 混入および評価環境への Unsloth 依存を構造的に排除している点が特徴です。さらに、データセットを学習用（`train.jsonl`）・HPO 評価用（`dev.jsonl`）・最終評価用（`eval.jsonl`）の 3 系統に分離して起動前にリークを検証し、試行ごとの障害隔離（OOM やタイムアウト発生時の継続実行）、上位 K 件以外のアダプタ自動削除による容量制御、PostgreSQL と `optuna-dashboard` による可視化、最良設定の標準 YAML への昇格（Promote）から再現ビルド用ロックファイル出力までを一貫して扱います。
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 1000, "useMaxWidth": true}, "themeVariables": {"fontSize": "26px"}}}%%
+flowchart TB
+    %% 視認性確保のためのスタイル定義（明暗テーマ両対応の配色）
+    classDef inputBox fill:#EEF6FF,stroke:#3B82F6,stroke-width:1.5px,color:#111827
+    classDef hpoBox fill:#F3E8FF,stroke:#7C3AED,stroke-width:1.5px,color:#111827
+    classDef trainBox fill:#ECFDF5,stroke:#059669,stroke-width:1.5px,color:#111827
+    classDef evalBox fill:#FFF7ED,stroke:#EA580C,stroke-width:1.5px,color:#111827
+    classDef storeBox fill:#F1F5F9,stroke:#475569,stroke-width:1.5px,color:#111827
+    classDef finalBox fill:#FEFCE8,stroke:#CA8A04,stroke-width:1.5px,color:#111827
+    classDef warnBox fill:#FEF2F2,stroke:#DC2626,stroke-width:1.5px,color:#111827
+
+    %% 1. 入力設定とデータ分離境界
+    subgraph S1["1. 設定入力とデータ3分割（リーク防止の前提）"]
+        direction TB
+        CFG["設定 YAML 入力<br/>・ベース設定: sample_json_extraction.yaml<br/>・HPO定義: hpo_sample.yaml<br/>（探索4軸・lora.alpha連動・目的関数重み）"]:::inputBox
+        DATA["データセット3分割（相互非重複）<br/>・data/train.jsonl（SFT 学習用）<br/>・data/dev.jsonl（HPO 試行評価専用）<br/>・data/eval.jsonl（昇格後の最終評価専用）"]:::inputBox
+        GUARD["起動前契約検証（src/hpo/config.py）<br/>dev_path が train_path / eval_path と<br/>同一ファイルなら即エラー停止（リーク遮断）"]:::warnBox
+
+        CFG --> GUARD
+        DATA --> GUARD
+    end
+
+    %% 2. HPO オーケストレータ層
+    subgraph S2["2. HPO 制御層（/opt/venv-hpo：MLライブラリ非混入）"]
+        direction TB
+        CLI["エントリポイント: make hpo<br/>src/hpo/cli.py → runner.py<br/>（AST検証で torch/unsloth 等の直接import禁止）"]:::hpoBox
+        TPE["探索制御（Optuna Study）<br/>・Trial 0 にベースライン設定を自動投入<br/>・TPEサンプラー（多変量・constant_liar）で4軸提案<br/>  learning_rate / lora.r / grad_accum / max_steps<br/>・NopPruner（途中打ち切りなし）"]:::hpoBox
+        EXEC["試行エグゼキュータ抽象化（src/hpo/executor.py）<br/>・通常実行: SubprocessTrialExecutor（隔離実行）<br/>・検証実行: DryRunTrialExecutor（--dry-run・GPU不要）"]:::hpoBox
+
+        CLI --> TPE --> EXEC
+    end
+
+    GUARD -->|検証通過| CLI
+
+    %% 3. サブプロセス隔離実行層
+    subgraph S3["3. 試行ごとのサブプロセス隔離実行（train コンテナ内）"]
+        direction TB
+        SUB_TRAIN["学習サブプロセス（/opt/venv-train：Optuna非混入）<br/>src/train.py + model_loader.py + hf_utils.py<br/>・バックエンド切替: unsloth（高速） / hf（標準）<br/>・出力: 標準PEFTアダプタ, train_meta.json, train.log"]:::trainBox
+        SUB_EVAL["評価サブプロセス（/opt/venv-eval：Unsloth/Optuna非混入）<br/>src/evaluate.py + scoring.py（dev.jsonl で推論評価）<br/>・厳格 JSON 5指標採点（valid_json / schema / category / priority / exact）<br/>・出力: eval.json, eval.log（標準PEFT互換性を同時検証）"]:::evalBox
+        FAULT["障害分類・継続制御（タイムアウト監視付き）<br/>OOM / TIMEOUT / TRAIN_ERROR / EVAL_ERROR に分類<br/>→ error.log 記録・重い中間物を削除し次試行へ継続"]:::warnBox
+
+        SUB_TRAIN -->|学習済みアダプタを引渡し| SUB_EVAL
+        SUB_TRAIN -. 異常終了・タイムアウト .-> FAULT
+        SUB_EVAL -. 異常終了・タイムアウト .-> FAULT
+    end
+
+    EXEC -->|1試行ごとに別プロセス起動| SUB_TRAIN
+
+    %% 4. 永続化・可視化・バックアップ層
+    subgraph S4["4. 永続化・容量管理・可視化基盤（Docker Compose 連携）"]
+        direction TB
+        SCORE["目的関数スコア算出（runner.py）<br/>5指標の重み付きスコアを計算し<br/>固定設定属性・指標・失敗件数を記録"]:::hpoBox
+        PG["PostgreSQL（postgres:16-alpine・外部ポート非公開）<br/>・optuna-db-init が初回スキーマを初期化<br/>・Study / 全試行スコア / 属性を永続化（optuna_postgres_data）"]:::storeBox
+        ART["Artifact 登録 & 容量整理（src/hpo/storage.py）<br/>・軽量テキストのみ /opt/optuna/artifacts へ登録<br/>  （trial_config.yaml, eval.json, failures.jsonl, error.log）<br/>・adapter 等は完了上位 keep_top_k_adapters 件のみ保持"]:::storeBox
+        DASH["optuna-dashboard（127.0.0.1:8080 常駐）<br/>試行推移・パラメータ重要度・failures.jsonl を<br/>ブラウザ上でリアルタイム可視化"]:::storeBox
+        BACKUP["DB バックアップ出力: make hpo-export<br/>src/hpo/export.py（PostgreSQL は pg_dump / SQLite は<br/>オンラインバックアップでアトミック書出）"]:::storeBox
+
+        SCORE --> PG
+        SCORE --> ART
+        PG --> DASH
+        ART --> DASH
+        PG -. 任意タイミングで退避 .-> BACKUP
+    end
+
+    SUB_EVAL -->|eval.json + train_meta.json 返却| SCORE
+    FAULT -. FAIL状態とエラー種別を記録 .-> PG
+    FAULT -. "error.log を登録" .-> ART
+    SCORE -. 予算内で次試行を反復 .-> TPE
+
+    %% 5. 昇格・最終評価・納品層
+    subgraph S5["5. 最良設定の昇格と Optuna 非依存の最終評価・品質保証"]
+        direction TB
+        PROMOTE["最良設定の昇格: make hpo-promote<br/>最良または指定試行を標準 YAML（best_from_hpo.yaml）へ書出<br/>（Optuna専用キー非混入・data.eval_path を維持）"]:::finalBox
+        FINAL["最終評価パイプライン: make all（Optuna完全非依存）<br/>baseline → train（venv-train）→ eval（venv-eval / evalコンテナ）<br/>※ここで初めて最終評価用 data/eval.jsonl を使用"]:::finalBox
+        DELIVER["再現納品 & 品質検査<br/>・make lock: 学習/評価の依存ロック（.lock）書出（再現ビルド対応）<br/>・make qa: .venv 上で Ruff / Mypy(strict) / Pytest を一括実行"]:::finalBox
+
+        PROMOTE --> FINAL --> DELIVER
+    end
+
+    PG -->|最良・指定試行のパラメータ取得| PROMOTE
+    DATA -. "最終評価データ eval.jsonl を供給" .-> FINAL
 ```
