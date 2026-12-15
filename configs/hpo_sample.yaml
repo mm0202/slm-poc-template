@@ -1,0 +1,42 @@
+# HPO 探索定義（ベース YAML に対する差分上書き方式）
+study_name: "inquiry_json_extraction_v1"
+base_config: "configs/sample_json_extraction.yaml"
+dev_path: "data/dev.jsonl"
+
+# 試行予算・再現性・運用制御
+n_trials: 12
+seed: 42
+n_startup_trials: 5
+keep_top_k_adapters: 2
+trial_timeout_sec: 1800
+
+# lora.alpha を lora.r * lora_alpha_multiplier で決定論的に連動
+lora_alpha_multiplier: 1.0
+
+# 目的関数（eval.json の 5 指標による重み付きスコアを最大化）
+objective:
+  weights:
+    valid_json_rate: 0.15
+    schema_ok_rate: 0.15
+    category_acc: 0.20
+    priority_acc: 0.20
+    exact_match_rate: 0.30
+
+# 固定 4 軸探索空間（未定義項目は base_config の値をそのまま維持）
+search_space:
+  training.learning_rate:
+    type: "float"
+    low: 5.0e-5
+    high: 1.0e-3
+    log: true
+  lora.r:
+    type: "categorical"
+    choices: [8, 16, 32]
+  training.gradient_accumulation_steps:
+    type: "categorical"
+    choices: [2, 4, 8]
+  training.max_steps:
+    type: "int"
+    low: 20
+    high: 60
+    step: 10
